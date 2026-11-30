@@ -13,7 +13,7 @@ import {
   BookMarked, Download, FileText, ArrowUp, ArrowDown, MoveVertical, RotateCcw, Type,
   AlignLeft, AlignCenter, AlignRight, AlignJustify, Layers, Palette, LayoutGrid, Code,
   UserPlus, Users, CopyPlus, Smartphone, Globe, ShieldCheck, Copy, Check, ZoomIn, ZoomOut, Music,
-  Phone, Send
+  Phone, Send, Eye, EyeOff
 } from 'lucide-react';
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
@@ -21,11 +21,13 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   onSnapshot,
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   where
 } from 'firebase/firestore';
 import type { BlogBlock, BlogPostRecord } from './components/BlogView';
@@ -309,6 +311,7 @@ interface BannerFrame {
   aspectHeight?: number;
   zoom?: number;
   widthPct?: number;
+  topOverlap?: number;
 }
 
 interface SubPageItem {
@@ -954,7 +957,23 @@ function AppContent() {
       coAdminSession &&
       (!assignedSubCloneEmail || (coAdminSession.email || '').trim().toLowerCase() === assignedSubCloneEmail)
   );
-  const isAdmin = isCloneMode ? isPrimaryAdmin || isCoAdmin : isPrimaryAdmin;
+  const [isPreviewMode, setIsPreviewMode] = useState<boolean>(false);
+  const isAuthenticatedPrimaryAdmin = isPrimaryAdmin;
+  const isAuthenticatedAdmin = isCloneMode ? isAuthenticatedPrimaryAdmin || isCoAdmin : isAuthenticatedPrimaryAdmin;
+  const canEditPrimary = isAuthenticatedPrimaryAdmin && !isPreviewMode;
+  const isAdmin = isAuthenticatedAdmin && !isPreviewMode;
+  const togglePreviewMode = () => {
+    setIsPreviewMode((prev) => {
+      const next = !prev;
+      if (next) {
+        setEditingKey(null);
+        setBannerAdjustKey(null);
+        setActiveMenuFlyout(null);
+      }
+      return next;
+    });
+    setMenuOpen(false);
+  };
   const activeSubCloneRef = useRef(activeSubClone);
   activeSubCloneRef.current = activeSubClone;
   const innerTabParentLookupRef = useRef<Record<string, string>>({});
@@ -1022,20 +1041,17 @@ function AppContent() {
     setCloudSyncing(true);
     try {
       if (activeCloneId) {
+        const prevCloneId = activeCloneId;
         let targetCloneId = activeCloneId;
         const isPrimaryCloud = ADMIN_EMAILS.includes((user.email || '').toLowerCase());
+        const shouldFork = Boolean(!isPrimaryCloud && cloneOwnerUidRef.current && cloneOwnerUidRef.current !== user.uid);
         // If another Google user already owns this clone workspace, fork into a personal clone workspace for this Co-Admin
-        if (!isPrimaryCloud && cloneOwnerUidRef.current && cloneOwnerUidRef.current !== user.uid) {
+        if (shouldFork) {
           targetCloneId = `cl_${user.uid.slice(0, 8)}_${Date.now().toString(36)}`;
-          cloneOwnerUidRef.current = user.uid;
-          setActiveCloneId(targetCloneId);
+          localStorage.setItem(`shahani_clone_site_v5_${targetCloneId}`, JSON.stringify(cleanedSite));
+          localStorage.setItem(`shahani_clone_subpages_v5_${targetCloneId}`, JSON.stringify(cleanedSub));
           if (coAdminSession) {
             localStorage.setItem(`shahani_co_admin_session_${targetCloneId}`, JSON.stringify(coAdminSession));
-          }
-          if (typeof window !== 'undefined') {
-            const nextUrl = new URL(window.location.href);
-            nextUrl.searchParams.set('clone', targetCloneId);
-            window.history.replaceState(null, '', nextUrl.toString());
           }
         }
         const nextOwnerUid = isPrimaryCloud ? (cloneOwnerUidRef.current || '') : user.uid;
@@ -1046,6 +1062,16 @@ function AppContent() {
           updatedBy: user.uid
         });
         cloneOwnerUidRef.current = nextOwnerUid;
+        localStorage.removeItem(`shahani_clone_pending_sync_${prevCloneId}`);
+        localStorage.removeItem(`shahani_clone_pending_sync_${targetCloneId}`);
+        if (shouldFork) {
+          setActiveCloneId(targetCloneId);
+          if (typeof window !== 'undefined') {
+            const nextUrl = new URL(window.location.href);
+            nextUrl.searchParams.set('clone', targetCloneId);
+            window.history.replaceState(null, '', nextUrl.toString());
+          }
+        }
         if (!isPrimaryCloud) {
           await setDoc(doc(db, 'co_admin_sync', user.uid), {
             googleEmail: user.email || '',
@@ -1097,7 +1123,7 @@ function AppContent() {
     return () => unsubscribe();
   }, []);
 
-  // Load and sync Co-Admin directory when Primary Admin is signed into Google
+  // Load and sync Co-Admin directory + any pending local clone/sub-clone workspaces when Primary Admin is signed into Google
   useEffect(() => {
     if (!firebaseAdminUser) return;
     let cancelled = false;
@@ -1136,12 +1162,18 @@ function AppContent() {
               createdBy: firebaseAdminUser.uid,
               createdAt: serverTimestamp()
             });
-            await setDoc(doc(db, 'co_admin_tokens', item.tokenHash), {
-              coAdminId: item.id,
-              active: true,
-              createdBy: firebaseAdminUser.uid,
-              createdAt: serverTimestamp()
-            });
+            const tokRef = doc(db, 'co_admin_tokens', item.tokenHash);
+            const tokSnap = await getDoc(tokRef);
+            if (tokSnap.exists()) {
+              await updateDoc(tokRef, { coAdminId: item.id, active: true });
+            } else {
+              await setDoc(tokRef, {
+                coAdminId: item.id,
+                active: true,
+                createdBy: firebaseAdminUser.uid,
+                createdAt: serverTimestamp()
+              });
+            }
             remoteMap.set(item.id, item);
           }
         }
@@ -1149,6 +1181,39 @@ function AppContent() {
           const mergedList = Array.from(remoteMap.values());
           setCoAdminsList(mergedList);
           localStorage.setItem('shahani_co_admins_v1', JSON.stringify(mergedList));
+        }
+
+        // Push any clone or sub-clone workspaces created locally before Google Sync connected
+        let pendingClones: string[] = [];
+        try {
+          const rawPending = localStorage.getItem('shahani_pending_clones_v1');
+          pendingClones = rawPending ? JSON.parse(rawPending) : [];
+        } catch {
+          pendingClones = [];
+        }
+        if (Array.isArray(pendingClones) && pendingClones.length > 0) {
+          const remaining: string[] = [];
+          for (const cid of pendingClones) {
+            if (!cid || typeof cid !== 'string') continue;
+            try {
+              const cloneSiteRaw = localStorage.getItem(`shahani_clone_site_v5_${cid}`);
+              const cloneSubRaw = localStorage.getItem(`shahani_clone_subpages_v5_${cid}`);
+              const parsedSite = cloneSiteRaw ? JSON.parse(cloneSiteRaw) : null;
+              const parsedSub = cloneSubRaw ? JSON.parse(cloneSubRaw) : null;
+              if (parsedSite && typeof parsedSite === 'object') {
+                await setDoc(doc(db, 'clone_states', cid), {
+                  siteContent: stripUndefinedDeep(parsedSite),
+                  subpagesContent: stripUndefinedDeep(parsedSub || latestStateRef.current.subpagesContent),
+                  ownerUid: '',
+                  updatedAt: serverTimestamp(),
+                  updatedBy: firebaseAdminUser.uid
+                });
+              }
+            } catch {
+              remaining.push(cid);
+            }
+          }
+          localStorage.setItem('shahani_pending_clones_v1', JSON.stringify(remaining));
         }
       } catch {
         // Ignore transient fetch issues cleanly
@@ -1276,6 +1341,15 @@ function AppContent() {
             return;
           }
           cloudHasDocRef.current = true;
+          if (
+            activeCloneId &&
+            !activeCloudUserRef.current &&
+            localStorage.getItem(`shahani_clone_pending_sync_${activeCloneId}`) === 'true'
+          ) {
+            const existingData = snapshot.data() as { ownerUid?: string };
+            cloneOwnerUidRef.current = typeof existingData?.ownerUid === 'string' ? existingData.ownerUid : '';
+            return;
+          }
           const data = snapshot.data() as {
             siteContent?: any;
             subpagesContent?: Record<string, SubPageItem[]>;
@@ -1329,13 +1403,17 @@ function AppContent() {
     if (!activeCloudUser) {
       if (isMountedRef.current && isPrimaryAdmin && !activeCloneId) {
         localStorage.setItem('shahani_pending_local_sync', 'true');
+      } else if (isMountedRef.current && isAdmin && activeCloneId) {
+        localStorage.setItem(`shahani_clone_pending_sync_${activeCloneId}`, 'true');
       }
       isMountedRef.current = true;
       return;
     }
     isMountedRef.current = true;
     if (activeCloneId && !isAdmin) return;
-    const hasPendingFlag = !activeCloneId && localStorage.getItem('shahani_pending_local_sync') === 'true';
+    const hasPendingFlag = !activeCloneId
+      ? localStorage.getItem('shahani_pending_local_sync') === 'true'
+      : localStorage.getItem(`shahani_clone_pending_sync_${activeCloneId}`) === 'true';
     const serialized = JSON.stringify({
       siteContent: stripUndefinedDeep(siteContent),
       subpagesContent: stripUndefinedDeep(subpagesContent)
@@ -1628,7 +1706,7 @@ function AppContent() {
   const [bannerAdjustKey, setBannerAdjustKey] = useState<string | null>(null);
   const bannerDragRef = useRef<{
     imgKey: string;
-    mode: 'position' | 'height' | 'width';
+    mode: 'position' | 'height' | 'width' | 'topOverlap';
     startY: number;
     startX?: number;
     startVal: number;
@@ -1935,6 +2013,15 @@ function AppContent() {
               [drag.imgKey]: { ...curFrame, widthPct: nextWidth }
             }
           };
+        } else if (drag.mode === 'topOverlap') {
+          const nextOverlap = Math.round(Math.min(160, Math.max(0, drag.startVal - deltaY)));
+          return {
+            ...prev,
+            bannerFrames: {
+              ...(prev.bannerFrames || {}),
+              [drag.imgKey]: { ...curFrame, topOverlap: nextOverlap }
+            }
+          };
         } else {
           const isCvImg = drag.imgKey.startsWith('cv_img_');
           const minH = isCvImg ? 320 : 160;
@@ -2091,7 +2178,7 @@ function AppContent() {
           setFirebaseAdminUser(cred.user);
           setIsPrimaryAdmin(true);
         } else {
-          if (!isCoAdmin && !isPrimaryAdmin) {
+          if (!isCoAdmin && !isPrimaryAdmin && !coAdminSession) {
             await signOut(auth);
             setLoginError('প্রথমে অ্যাডমিনের দেওয়া কো-অ্যাডমিন ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করুন, তারপর Google ক্লাউড সিঙ্ক চালু করুন।');
             return;
@@ -2166,11 +2253,17 @@ function AppContent() {
       const matchedLocal = coAdminsList.some((c) => c.tokenHash === tokenHash);
       let matchedCloud = false;
       if (!matchedLocal) {
+        const tokenDocRef = doc(db, 'co_admin_tokens', tokenHash);
         try {
-          const snap = await getDoc(doc(db, 'co_admin_tokens', tokenHash));
+          const snap = await getDocFromServer(tokenDocRef);
           matchedCloud = Boolean(snap.exists() && (snap.data() as any)?.active !== false);
         } catch {
-          matchedCloud = false;
+          try {
+            const snap = await getDoc(tokenDocRef);
+            matchedCloud = Boolean(snap.exists() && (snap.data() as any)?.active !== false);
+          } catch {
+            matchedCloud = false;
+          }
         }
       }
 
@@ -2188,13 +2281,15 @@ function AppContent() {
         if (activeCloneId) {
           localStorage.setItem(`shahani_co_admin_session_${activeCloneId}`, JSON.stringify(sessionObj));
         }
-        setShowAdminLoginModal(false);
         setAdminEmail('');
         setAdminPassword('');
-        if (pendingMenuAction) {
-          const actionType = pendingMenuAction;
-          setPendingMenuAction(null);
-          openCustomBlockBuilder(actionType);
+        if (activeCloudUser) {
+          setShowAdminLoginModal(false);
+          if (pendingMenuAction) {
+            const actionType = pendingMenuAction;
+            setPendingMenuAction(null);
+            openCustomBlockBuilder(actionType);
+          }
         }
       } else {
         setLoginError('ভুল ইমেইল অথবা পাসওয়ার্ড!');
@@ -2205,6 +2300,7 @@ function AppContent() {
   };
 
   const handleAdminLogout = () => {
+    setIsPreviewMode(false);
     setIsPrimaryAdmin(false);
     setCoAdminSession(null);
     if (activeCloneId) {
@@ -2213,6 +2309,49 @@ function AppContent() {
     setFirebaseAdminUser(null);
     setFirebaseCloneSyncUser(null);
     signOut(auth).catch(() => {});
+  };
+
+  const upsertCoAdminCloudDocs = async (
+    adminUser: User,
+    coAdminId: string,
+    email: string,
+    tokenHash: string,
+    note: string
+  ) => {
+    await setDoc(doc(db, 'co_admins', coAdminId), {
+      email,
+      tokenHash,
+      note,
+      active: true,
+      createdBy: adminUser.uid,
+      createdAt: serverTimestamp()
+    });
+    const tokRef = doc(db, 'co_admin_tokens', tokenHash);
+    const tokSnap = await getDoc(tokRef);
+    if (tokSnap.exists()) {
+      await updateDoc(tokRef, {
+        coAdminId,
+        active: true
+      });
+    } else {
+      await setDoc(tokRef, {
+        coAdminId,
+        active: true,
+        createdBy: adminUser.uid,
+        createdAt: serverTimestamp()
+      });
+    }
+  };
+
+  const queuePendingCloneForSync = (cloneId: string) => {
+    try {
+      const raw = localStorage.getItem('shahani_pending_clones_v1');
+      const existing: string[] = raw ? JSON.parse(raw) : [];
+      const next = Array.from(new Set([cloneId, ...(Array.isArray(existing) ? existing : [])]));
+      localStorage.setItem('shahani_pending_clones_v1', JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
   };
 
   const handleAddCoAdminSubmit = async (e: React.FormEvent) => {
@@ -2238,23 +2377,10 @@ function AppContent() {
         return [entry, ...filtered];
       });
       if (firebaseAdminUser) {
-        await setDoc(doc(db, 'co_admins', newId), {
-          email,
-          tokenHash,
-          note,
-          active: true,
-          createdBy: firebaseAdminUser.uid,
-          createdAt: serverTimestamp()
-        });
-        await setDoc(doc(db, 'co_admin_tokens', tokenHash), {
-          coAdminId: newId,
-          active: true,
-          createdBy: firebaseAdminUser.uid,
-          createdAt: serverTimestamp()
-        });
+        await upsertCoAdminCloudDocs(firebaseAdminUser, newId, email, tokenHash, note);
         setCoAdminStatusMsg('কো-অ্যাডমিন সফলভাবে যুক্ত ও ক্লাউডে সিঙ্ক হয়েছে!');
       } else {
-        setCoAdminStatusMsg('কো-অ্যাডমিন যুক্ত হয়েছে! সব ডিভাইসে চালু করতে Google দিয়ে ক্লাউড সিঙ্ক চালু করুন।');
+        setCoAdminStatusMsg('কো-অ্যাডমিন লোকালভাবে যুক্ত হয়েছে! অন্য ডিভাইস থেকে লগইন করতে নিচের বাটন থেকে Google সিঙ্ক চালু করুন।');
       }
       setCoAdminEmailInput('');
       setCoAdminPasswordInput('');
@@ -2281,6 +2407,9 @@ function AppContent() {
   const buildCloneUrl = (cloneId: string) => {
     if (typeof window === 'undefined') return `?clone=${cloneId}`;
     const url = new URL(window.location.href);
+    if (url.hostname.startsWith('ais-dev-')) {
+      url.hostname = url.hostname.replace(/^ais-dev-/, 'ais-pre-');
+    }
     url.search = '';
     url.searchParams.set('clone', cloneId);
     url.hash = '#home';
@@ -2306,15 +2435,18 @@ function AppContent() {
         cloneLinks: [newEntry, ...(Array.isArray(prev.cloneLinks) ? prev.cloneLinks : [])]
       }));
 
+      const snapshotSite = stripUndefinedDeep({
+        ...siteContent,
+        cloneLinks: [],
+        subCloneLinks: [],
+        subCloneConfig: null,
+        blogPosts: mergedBlogPosts
+      });
+      const snapshotSub = stripUndefinedDeep(subpagesContent);
+      localStorage.setItem(`shahani_clone_site_v5_${cloneId}`, JSON.stringify(snapshotSite));
+      localStorage.setItem(`shahani_clone_subpages_v5_${cloneId}`, JSON.stringify(snapshotSub));
+
       if (firebaseAdminUser) {
-        const snapshotSite = stripUndefinedDeep({
-          ...siteContent,
-          cloneLinks: [],
-          subCloneLinks: [],
-          subCloneConfig: null,
-          blogPosts: mergedBlogPosts
-        });
-        const snapshotSub = stripUndefinedDeep(subpagesContent);
         await setDoc(doc(db, 'clone_states', cloneId), {
           siteContent: snapshotSite,
           subpagesContent: snapshotSub,
@@ -2322,6 +2454,8 @@ function AppContent() {
           updatedAt: serverTimestamp(),
           updatedBy: firebaseAdminUser.uid
         });
+      } else {
+        queuePendingCloneForSync(cloneId);
       }
 
       const cloneUrl = buildCloneUrl(cloneId);
@@ -2341,6 +2475,9 @@ function AppContent() {
   const buildSubCloneUrl = (subCloneId: string, targetTabId: string) => {
     if (typeof window === 'undefined') return `?clone=${subCloneId}&page=${encodeURIComponent(targetTabId)}`;
     const url = new URL(window.location.href);
+    if (url.hostname.startsWith('ais-dev-')) {
+      url.hostname = url.hostname.replace(/^ais-dev-/, 'ais-pre-');
+    }
     url.search = '';
     url.searchParams.set('clone', subCloneId);
     url.searchParams.set('page', targetTabId);
@@ -2393,20 +2530,7 @@ function AppContent() {
           return [entry, ...filtered];
         });
         if (firebaseAdminUser) {
-          await setDoc(doc(db, 'co_admins', newCoAdminId), {
-            email: cleanEmail,
-            tokenHash,
-            note: cleanNote,
-            active: true,
-            createdBy: firebaseAdminUser.uid,
-            createdAt: serverTimestamp()
-          });
-          await setDoc(doc(db, 'co_admin_tokens', tokenHash), {
-            coAdminId: newCoAdminId,
-            active: true,
-            createdBy: firebaseAdminUser.uid,
-            createdAt: serverTimestamp()
-          });
+          await upsertCoAdminCloudDocs(firebaseAdminUser, newCoAdminId, cleanEmail, tokenHash, cleanNote);
         }
       }
 
@@ -2435,7 +2559,6 @@ function AppContent() {
         assignedCoAdminEmail: assignedEmail
       };
 
-      const existingSubClones: any[] = Array.isArray(siteContent.subCloneLinks) ? siteContent.subCloneLinks : [];
       const label = subCloneLabelInput.trim() || `সাব-ক্লোন: ${targetTabLabel}`;
       const newEntry = {
         id: subCloneId,
@@ -2471,6 +2594,8 @@ function AppContent() {
           updatedAt: serverTimestamp(),
           updatedBy: firebaseAdminUser.uid
         });
+      } else {
+        queuePendingCloneForSync(subCloneId);
       }
 
       const subCloneUrl = buildSubCloneUrl(subCloneId, targetTabId);
@@ -2482,7 +2607,7 @@ function AppContent() {
       setSubCloneStatusMsg(
         firebaseAdminUser
           ? `“${targetTabLabel}” ট্যাবের সাব-ক্লোন ও কো-অ্যাডমিন লিংক তৈরি ও সিঙ্ক হয়েছে!`
-          : `“${targetTabLabel}” ট্যাবের সাব-ক্লোন লিংক তৈরি হয়েছে! সব ডিভাইসে চালু করতে Google সিঙ্ক ব্যবহার করুন।`
+          : `“${targetTabLabel}” ট্যাবের সাব-ক্লোন তৈরি হয়েছে, কিন্তু ক্লাউডে সেভ করতে নিচের বাটন থেকে Google সিঙ্ক চালু করুন!`
       );
       if (navigator.clipboard?.writeText) {
         navigator.clipboard.writeText(subCloneUrl).then(() => {
@@ -2898,8 +3023,8 @@ function AppContent() {
                   title={tab.label || 'ট্যাব'}
                   className={`shrink-0 w-[72px] h-[72px] min-[380px]:w-[78px] min-[380px]:h-[78px] sm:w-[88px] sm:h-[88px] flex flex-col items-center justify-center gap-0.5 px-1.5 py-1.5 rounded-xl border transition-all overflow-hidden ${
                     isTabActive
-                      ? 'bg-gradient-to-b from-purple-900/70 to-amber-950/40 border-amber-400/80 text-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.3)]'
-                      : 'bg-[#1b1b38]/95 border-purple-500/35 text-purple-100 hover:border-amber-400/60 hover:bg-purple-900/40'
+                      ? 'bg-gradient-to-b from-purple-900/75 to-amber-950/50 backdrop-blur-sm border-amber-400/80 text-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.3)]'
+                      : 'bg-[#1b1b38]/85 backdrop-blur-sm border-purple-500/35 text-purple-100 hover:border-amber-400/60 hover:bg-purple-900/50'
                   }`}
                 >
                   <img
@@ -2919,6 +3044,83 @@ function AppContent() {
         )}
       </div>
     );
+  };
+
+  const renderTopNavWithBanner = (
+    pageId: string,
+    topBarNode: React.ReactNode,
+    alwaysShowBannerSlot: boolean = false
+  ) => {
+    const bannerKey = `banner_${pageId}`;
+    const bannerUrl = pageBannersMap[pageId] || '';
+    const hasBanner = Boolean(normalizeImageUrl(bannerUrl));
+    const frame: BannerFrame = (siteContent.bannerFrames && siteContent.bannerFrames[bannerKey]) || {};
+    const topOverlap =
+      hasBanner && typeof frame.topOverlap === 'number'
+        ? Math.min(160, Math.max(0, frame.topOverlap))
+        : 0;
+    const shouldRenderBannerSlot = hasBanner || alwaysShowBannerSlot;
+
+    return (
+      <div className="relative">
+        <div className="relative z-20">{topBarNode}</div>
+        {shouldRenderBannerSlot && (
+          <div
+            className="relative z-10 text-center"
+            style={{
+              marginTop: topOverlap > 0 ? `${16 - topOverlap}px` : '16px'
+            }}
+          >
+            {isAdmin && topOverlap === 0 && alwaysShowBannerSlot && (
+              <div className="flex justify-center mb-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    openImageEditorModal(
+                      bannerKey,
+                      bannerUrl,
+                      pageId === 'certificates-tab'
+                        ? 'সার্টিফিকেট ব্যানার ইমেজ (ড্রাইভ লিংক)'
+                        : 'সাব-পেজ ব্যানার ইমেজ (ড্রাইভ লিংক)',
+                      true
+                    )
+                  }
+                  className="bg-amber-500 text-black px-3 py-1.5 rounded-xl text-xs font-bold shadow hover:brightness-110 transition-all inline-flex items-center gap-1.5"
+                >
+                  <ImageIcon size={14} /> ব্যানার ইমেজ পরিবর্তন করুন
+                </button>
+              </div>
+            )}
+            {renderResizableImage(
+              bannerUrl,
+              bannerKey,
+              `${pageId} Banner`,
+              'w-full mx-auto rounded-2xl shadow-[0_0_30px_rgba(120,50,255,0.2)]'
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const getSubViewBannerProps = (pageId: string) => {
+    const bannerKey = `banner_${pageId}`;
+    const bannerUrl = pageBannersMap[pageId] || '';
+    if (!normalizeImageUrl(bannerUrl)) {
+      return {};
+    }
+    const frame: BannerFrame = (siteContent.bannerFrames && siteContent.bannerFrames[bannerKey]) || {};
+    const topOverlap =
+      typeof frame.topOverlap === 'number' ? Math.min(160, Math.max(0, frame.topOverlap)) : 0;
+    return {
+      topBannerOverlapPx: topOverlap,
+      topBannerNode: renderResizableImage(
+        bannerUrl,
+        bannerKey,
+        `${pageId} Banner`,
+        'w-full mx-auto rounded-2xl shadow-[0_0_30px_rgba(120,50,255,0.2)]'
+      )
+    };
   };
 
   const [booksSheetSearchText, setBooksSheetSearchText] = useState<string>('');
@@ -3127,6 +3329,8 @@ function AppContent() {
       const posY = typeof frame.posY === 'number' ? frame.posY : 50;
       const aspectHeight = typeof frame.aspectHeight === 'number' ? frame.aspectHeight : 400;
       const zoom = typeof frame.zoom === 'number' ? frame.zoom : 100;
+      const topOverlap = typeof frame.topOverlap === 'number' ? Math.min(160, Math.max(0, frame.topOverlap)) : 0;
+      const isHomeBanner = imgKey === 'banner_home';
       const isAdjusting = isAdmin && bannerAdjustKey === imgKey;
       const hasCustomHeight = customSize.height && customSize.height !== 'auto';
 
@@ -3154,7 +3358,8 @@ function AppContent() {
             }`}
             style={{
               aspectRatio: hasCustomHeight ? undefined : `1600 / ${aspectHeight}`,
-              height: hasCustomHeight ? customSize.height : undefined
+              height: hasCustomHeight ? customSize.height : undefined,
+              minHeight: !hasCustomHeight && topOverlap > 0 ? `${topOverlap + 44}px` : undefined
             }}
           >
             <img
@@ -3197,57 +3402,115 @@ function AppContent() {
             )}
 
             {isAdmin && (
-              <div className="absolute top-2 right-2 bg-black/90 backdrop-blur-md p-1.5 rounded-lg flex flex-wrap items-center gap-1.5 z-30 shadow-2xl border border-purple-500/50">
-                <button
-                  type="button"
-                  onClick={() => setBannerAdjustKey(prev => (prev === imgKey ? null : imgKey))}
-                  className={`px-2 py-0.5 rounded text-[10px] font-bold inline-flex items-center gap-1 transition-all ${
-                    isAdjusting
-                      ? 'bg-emerald-500 text-black'
-                      : 'bg-cyan-500 text-black hover:bg-cyan-400'
-                  }`}
-                >
-                  <MoveVertical size={11} /> {isAdjusting ? 'ফিট সেভ করুন' : 'টেনে ফিট করুন'}
-                </button>
-                <button 
-                  type="button"
-                  onClick={() => openImageEditorModal(imgKey, imgSrc, 'ইমেজ সাইজ ও লিংক পরিবর্তন', true)}
-                  className="bg-purple-600 text-white px-2 py-0.5 rounded text-[10px] font-bold hover:bg-purple-500"
-                >
-                  সাইজ
-                </button>
-                <button 
-                  type="button"
-                  onClick={() => openImageEditorModal(imgKey, imgSrc, 'নতুন ইমেজ বা ড্রাইভ লিংক দিন', true)}
-                  className="bg-amber-500 text-black px-2 py-0.5 rounded text-[10px] font-bold"
-                >
-                  লিংক
-                </button>
-                <button 
-                  type="button"
-                  onClick={() => {
-                    setConfirmModal({
-                      message: "এই ব্যানার ইমেজটি মুছে ফেলতে চান?",
-                      onConfirm: () => {
-                        const pageId = imgKey.replace('banner_', '');
-                        setSiteContent((prev: any) => ({
-                          ...prev,
-                          pageBanners: { ...(prev.pageBanners || {}), [pageId]: "" }
-                        }));
-                        if (bannerAdjustKey === imgKey) setBannerAdjustKey(null);
-                      }
-                    });
-                  }}
-                  className="bg-red-500 text-white px-2 py-0.5 rounded text-[10px]"
-                >
-                  ডিলিট
-                </button>
+              <div
+                className={`absolute inset-x-2 ${
+                  topOverlap > 20 ? 'bottom-2' : 'top-2'
+                } flex flex-wrap items-center justify-between gap-1.5 z-30 pointer-events-none`}
+              >
+                {!isHomeBanner ? (
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      bannerDragRef.current = {
+                        imgKey,
+                        mode: 'topOverlap',
+                        startY: e.clientY,
+                        startVal: topOverlap,
+                        containerHeight: 200
+                      };
+                    }}
+                    title="টেনে উপরে হোম-ব্যাকের ব্যাকগ্রাউন্ডে নিন বা নিচে নামান"
+                    className="pointer-events-auto bg-black/90 hover:bg-purple-950/90 backdrop-blur-md border border-amber-400/60 text-amber-200 px-2.5 py-1 rounded-lg text-[10px] font-bold inline-flex items-center gap-1 shadow-2xl cursor-grab active:cursor-grabbing touch-none select-none"
+                  >
+                    <MoveVertical size={11} className="text-amber-400 shrink-0" />
+                    <span>
+                      {topOverlap > 0
+                        ? `ব্যাকগ্রাউন্ড (${topOverlap}px)`
+                        : 'টেনে উপরে ব্যাকগ্রাউন্ডে নিন'}
+                    </span>
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <div className="pointer-events-auto bg-black/90 backdrop-blur-md p-1.5 rounded-lg flex flex-wrap items-center gap-1.5 shadow-2xl border border-purple-500/50">
+                  <button
+                    type="button"
+                    onClick={() => setBannerAdjustKey(prev => (prev === imgKey ? null : imgKey))}
+                    className={`px-2 py-0.5 rounded text-[10px] font-bold inline-flex items-center gap-1 transition-all ${
+                      isAdjusting
+                        ? 'bg-emerald-500 text-black'
+                        : 'bg-cyan-500 text-black hover:bg-cyan-400'
+                    }`}
+                  >
+                    <MoveVertical size={11} /> {isAdjusting ? 'ফিট সেভ করুন' : 'টেনে ফিট করুন'}
+                  </button>
+                  <button 
+                    type="button"
+                    onClick={() => openImageEditorModal(imgKey, imgSrc, 'ইমেজ সাইজ ও লিংক পরিবর্তন', true)}
+                    className="bg-purple-600 text-white px-2 py-0.5 rounded text-[10px] font-bold hover:bg-purple-500"
+                  >
+                    সাইজ
+                  </button>
+                  <button 
+                    type="button"
+                    onClick={() => openImageEditorModal(imgKey, imgSrc, 'নতুন ইমেজ বা ড্রাইভ লিংক দিন', true)}
+                    className="bg-amber-500 text-black px-2 py-0.5 rounded text-[10px] font-bold"
+                  >
+                    লিংক
+                  </button>
+                  <button 
+                    type="button"
+                    onClick={() => {
+                      setConfirmModal({
+                        message: "এই ব্যানার ইমেজটি মুছে ফেলতে চান?",
+                        onConfirm: () => {
+                          const pageId = imgKey.replace('banner_', '');
+                          setSiteContent((prev: any) => ({
+                            ...prev,
+                            pageBanners: { ...(prev.pageBanners || {}), [pageId]: "" }
+                          }));
+                          if (bannerAdjustKey === imgKey) setBannerAdjustKey(null);
+                        }
+                      });
+                    }}
+                    className="bg-red-500 text-white px-2 py-0.5 rounded text-[10px]"
+                  >
+                    ডিলিট
+                  </button>
+                </div>
               </div>
             )}
           </div>
 
           {isAdjusting && (
-            <div className="bg-[#13132b] border border-amber-400/50 rounded-xl p-3 grid grid-cols-1 sm:grid-cols-3 gap-3 text-left shadow-lg">
+            <div className="bg-[#13132b] border border-amber-400/50 rounded-xl p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-left shadow-lg">
+              {!isHomeBanner && (
+                <div>
+                  <div className="flex justify-between text-[11px] text-amber-300 font-bold mb-1">
+                    <span>হোম-ব্যাকের ব্যাকগ্রাউন্ডে</span>
+                    <span>{topOverlap}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={160}
+                    value={topOverlap}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setSiteContent((prev: any) => ({
+                        ...prev,
+                        bannerFrames: {
+                          ...(prev.bannerFrames || {}),
+                          [imgKey]: { ...(prev.bannerFrames?.[imgKey] || {}), topOverlap: val }
+                        }
+                      }));
+                    }}
+                    className="w-full accent-amber-400"
+                  />
+                </div>
+              )}
               <div>
                 <div className="flex justify-between text-[11px] text-amber-300 font-bold mb-1">
                   <span>উপর-নিচ পজিশন</span>
@@ -3344,7 +3607,7 @@ function AppContent() {
                           ...prev,
                           bannerFrames: {
                             ...(prev.bannerFrames || {}),
-                            [imgKey]: { posY: 50, aspectHeight: 400, zoom: 100 }
+                            [imgKey]: { posY: 50, aspectHeight: 400, zoom: 100, topOverlap: 0 }
                           }
                         }));
                       }}
@@ -4825,37 +5088,62 @@ function AppContent() {
 
             {menuOpen && (
               <div className="absolute right-0 mt-2 w-44 sm:w-60 bg-[#121225] border border-purple-500/50 rounded-2xl shadow-[0_10px_30px_rgba(0,0,0,0.85)] py-2 z-50 space-y-1">
-                {/* 1. Login & Cloud Sync Options */}
-                {isAdmin ? (
+                {/* 1. Admin-Only Preview Option + Login & Cloud Sync Options */}
+                {isAuthenticatedAdmin ? (
                   <>
-                    {!activeCloudUser ? (
-                      <button
-                        type="button"
-                        onClick={() => { setMenuOpen(false); setActiveMenuFlyout(null); handleGoogleAdminLogin(); }}
-                        disabled={googleLoginLoading}
-                        className="w-full text-left px-3.5 sm:px-4 py-2 text-xs text-emerald-300 hover:bg-emerald-950/40 flex items-center gap-2 font-bold"
-                      >
-                        <RefreshCw size={14} className={googleLoginLoading ? 'animate-spin shrink-0' : 'shrink-0'} />
-                        <span>
-                          {isCloneMode
-                            ? 'Google দিয়ে ক্লাউড সিঙ্ক চালু'
-                            : 'সিঙ্ক (rajibshahani9@gmail.com)'}
-                        </span>
-                      </button>
-                    ) : (
-                      <div className="px-3.5 sm:px-4 py-1.5 text-[10.5px] text-emerald-300 flex items-center gap-1.5 font-bold">
-                        <ShieldCheck size={13} className="shrink-0" />
-                        <span className="truncate">
-                          অটো সিঙ্ক চালু ({activeCloudUser.email})
-                        </span>
-                      </div>
-                    )}
-                    <button 
-                      onClick={() => { handleAdminLogout(); setMenuOpen(false); setActiveMenuFlyout(null); }}
-                      className="w-full text-left px-3.5 sm:px-4 py-2 text-xs text-red-300 hover:bg-red-950/40 flex items-center gap-2"
+                    <button
+                      type="button"
+                      onClick={togglePreviewMode}
+                      className={`w-full text-left px-3.5 sm:px-4 py-2 text-xs flex items-center gap-2 font-bold ${
+                        isPreviewMode
+                          ? 'text-amber-300 bg-purple-900/50 hover:bg-purple-900/70'
+                          : 'text-cyan-300 hover:bg-purple-900/40'
+                      }`}
                     >
-                      <LogOut size={14} className="shrink-0" /> <span>{isCoAdmin && !isPrimaryAdmin ? 'কো-অ্যাডমিন লগআউট' : 'অ্যাডমিন লগআউট'}</span>
+                      {isPreviewMode ? (
+                        <>
+                          <EyeOff size={14} className="shrink-0" />
+                          <span>প্রিভিউ বন্ধ করুন (এডিট)</span>
+                        </>
+                      ) : (
+                        <>
+                          <Eye size={14} className="shrink-0" />
+                          <span>প্রিভিউ</span>
+                        </>
+                      )}
                     </button>
+                    {isAdmin && (
+                      <>
+                        {!activeCloudUser ? (
+                          <button
+                            type="button"
+                            onClick={() => { setMenuOpen(false); setActiveMenuFlyout(null); handleGoogleAdminLogin(); }}
+                            disabled={googleLoginLoading}
+                            className="w-full text-left px-3.5 sm:px-4 py-2 text-xs text-emerald-300 hover:bg-emerald-950/40 flex items-center gap-2 font-bold"
+                          >
+                            <RefreshCw size={14} className={googleLoginLoading ? 'animate-spin shrink-0' : 'shrink-0'} />
+                            <span>
+                              {isCloneMode
+                                ? 'Google দিয়ে ক্লাউড সিঙ্ক চালু'
+                                : 'সিঙ্ক (rajibshahani9@gmail.com)'}
+                            </span>
+                          </button>
+                        ) : (
+                          <div className="px-3.5 sm:px-4 py-1.5 text-[10.5px] text-emerald-300 flex items-center gap-1.5 font-bold">
+                            <ShieldCheck size={13} className="shrink-0" />
+                            <span className="truncate">
+                              অটো সিঙ্ক চালু ({activeCloudUser.email})
+                            </span>
+                          </div>
+                        )}
+                        <button 
+                          onClick={() => { handleAdminLogout(); setMenuOpen(false); setActiveMenuFlyout(null); }}
+                          className="w-full text-left px-3.5 sm:px-4 py-2 text-xs text-red-300 hover:bg-red-950/40 flex items-center gap-2"
+                        >
+                          <LogOut size={14} className="shrink-0" /> <span>{isCoAdmin && !isPrimaryAdmin ? 'কো-অ্যাডমিন লগআউট' : 'অ্যাডমিন লগআউট'}</span>
+                        </button>
+                      </>
+                    )}
                   </>
                 ) : (
                   <button 
@@ -4896,6 +5184,24 @@ function AppContent() {
                       {activeMenuFlyout === 'add' && (
                         <div className="absolute right-full top-0 pr-1.5 z-50">
                           <div className="w-44 sm:w-56 max-h-[75vh] overflow-y-auto bg-[#121225] border border-purple-500/50 rounded-2xl shadow-[0_10px_30px_rgba(0,0,0,0.9)] py-2 space-y-0.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMenuOpen(false);
+                                setActiveMenuFlyout(null);
+                                openImageEditorModal(
+                                  `banner_${currentPage}`,
+                                  pageBannersMap[currentPage] || '',
+                                  'ব্যানার ইমেজ যোগ / পরিবর্তন (ড্রাইভ লিংক)',
+                                  true
+                                );
+                              }}
+                              className="w-full text-left px-3.5 py-2 text-xs text-amber-200 hover:bg-purple-900/40 flex items-center gap-2"
+                            >
+                              <ImageIcon size={14} className="text-amber-400 shrink-0" />
+                              <span className="flex-1 truncate">ব্যানার ইমেজ</span>
+                              <span className="w-4 h-4 rounded-full bg-purple-800/70 border border-amber-400/50 text-amber-300 inline-flex items-center justify-center shrink-0"><Plus size={10} strokeWidth={2.75} /></span>
+                            </button>
                             <button
                               type="button"
                               onClick={() => {
@@ -5172,7 +5478,7 @@ function AppContent() {
                   </>
                 )}
 
-                {isPrimaryAdmin && (
+                {canEditPrimary && (
                   <>
                     <div className="my-1 border-t border-purple-500/25 pt-1.5 px-3.5 sm:px-4 pb-0.5">
                       <span className="text-[10px] font-bold text-purple-300/80 uppercase tracking-wide">
@@ -5381,7 +5687,56 @@ function AppContent() {
       </header>
       )}
 
-      {/* ADMIN LOGIN MODAL */}
+      {/* CO-ADMIN WORKSPACE ACTION BAR (Visible in Clone / Sub-Clone Mode so Co-Admins can immediately log in & sync) */}
+      {isCloneMode && !isAuthenticatedAdmin && (
+        <div className="max-w-4xl mx-auto w-full px-3 sm:px-4 pt-2.5">
+          <div className="bg-gradient-to-r from-[#171438] via-[#1b1742] to-[#151332] border border-amber-400/45 rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-[0_0_20px_rgba(245,158,11,0.16)]">
+            <div className="flex items-center gap-2 min-w-0">
+              <Lock size={15} className="text-amber-400 shrink-0" />
+              <span className="text-[11px] sm:text-xs font-bold text-amber-200 truncate">
+                {isSubCloneMode && activeSubClone
+                  ? `কো-অ্যাডমিন ওয়ার্কস্পেস (${activeSubClone.targetTabLabel}) • এডিট করতে লগইন করুন`
+                  : 'কো-অ্যাডমিন ক্লোন ওয়ার্কস্পেস • এডিট করতে লগইন করুন'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setLoginError('');
+                setPendingMenuAction(null);
+                setShowAdminLoginModal(true);
+              }}
+              className="bg-gradient-to-r from-amber-500 to-amber-400 hover:brightness-110 text-black font-extrabold text-[11px] px-3 py-1.5 rounded-xl inline-flex items-center gap-1.5 shrink-0 shadow cursor-pointer"
+            >
+              <Lock size={12} /> কো-অ্যাডমিন লগইন
+            </button>
+          </div>
+        </div>
+      )}
+
+      {isCloneMode && isCoAdmin && !activeCloudUser && !isPreviewMode && (
+        <div className="max-w-4xl mx-auto w-full px-3 sm:px-4 pt-2.5">
+          <div className="bg-emerald-950/60 border border-emerald-400/50 rounded-2xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 shadow-[0_0_16px_rgba(16,185,129,0.18)]">
+            <div className="flex items-center gap-2 min-w-0">
+              <RefreshCw size={14} className="text-emerald-300 shrink-0" />
+              <span className="text-[11px] text-emerald-100 font-bold truncate">
+                এডিটগুলো ক্লাউডে স্থায়ীভাবে সেভ করতে Google দিয়ে সিঙ্ক চালু করুন
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleGoogleAdminLogin}
+              disabled={googleLoginLoading}
+              className="bg-emerald-400 hover:bg-emerald-300 text-black font-extrabold text-[11px] px-3 py-1 rounded-xl inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw size={12} className={googleLoginLoading ? 'animate-spin' : ''} />
+              {googleLoginLoading ? 'সিঙ্ক হচ্ছে...' : 'Google সিঙ্ক চালু'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ADMIN / CO-ADMIN LOGIN MODAL */}
       {showAdminLoginModal && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
           <div className="bg-[#121225] border border-purple-500/50 rounded-2xl p-6 max-w-sm w-full shadow-[0_0_40px_rgba(120,50,255,0.3)] space-y-4">
@@ -5398,65 +5753,146 @@ function AppContent() {
                 {loginError}
               </div>
             )}
-            <button
-              type="button"
-              onClick={handleGoogleAdminLogin}
-              disabled={googleLoginLoading}
-              className="w-full bg-white hover:bg-gray-100 text-gray-900 font-bold text-xs py-2.5 px-3 rounded-xl flex items-center justify-center gap-2 transition-all shadow"
-            >
-              <RefreshCw size={14} className={googleLoginLoading ? 'animate-spin text-purple-600' : 'text-purple-600'} />
-              <span>
-                {googleLoginLoading
-                  ? 'Google লগইন হচ্ছে...'
-                  : isCloneMode
-                    ? 'Google দিয়ে ক্লাউড সিঙ্ক চালু (ক্লোন ডাটা)'
-                    : 'Google দিয়ে লগইন করুন (ক্লাউড সিঙ্ক)'}
-              </span>
-            </button>
-            <p className="text-[10px] text-purple-300/75 text-center leading-relaxed">
-              {isCloneMode
-                ? 'প্রথমে অ্যাডমিনের দেওয়া ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করুন, তারপর আপনার পরিবর্তনগুলো সংরক্ষণ করতে Google দিয়ে ক্লাউড সিঙ্ক চালু করুন।'
-                : 'শেয়ার লিংক ও মোবাইলে সব আপডেট (বই ও কনটেন্ট) দেখাতে Google দিয়ে লগইন করুন।'}
-            </p>
-            <div className="border-t border-purple-500/25 pt-3">
-              <form onSubmit={handleAdminLogin} className="space-y-3">
-                <div>
-                  <label className="text-[11px] text-purple-300 block mb-1">ইমেইল</label>
-                  <input 
-                    type="email"
-                    value={adminEmail}
-                    onChange={(e) => setAdminEmail(e.target.value)}
-                    placeholder={isCloneMode ? 'কো-অ্যাডমিন ইমেইল লিখুন' : 'rajibshahani9@gmail.com'}
-                    className="w-full bg-[#1b1b38] border border-purple-500/30 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-400"
-                    required
-                  />
+
+            {isCloneMode && isCoAdmin && !activeCloudUser ? (
+              <div className="space-y-3">
+                <div className="bg-emerald-950/50 border border-emerald-500/45 text-emerald-200 text-xs p-3 rounded-xl space-y-1">
+                  <div className="font-bold">✓ কো-অ্যাডমিন লগইন সফল! ({coAdminSession?.email})</div>
+                  <p className="text-[11px] text-emerald-200/80 leading-relaxed">
+                    আপনার পরিবর্তনগুলো ক্লাউডে সংরক্ষণ করতে নিচের বাটনে ক্লিক করে আপনার Google (Gmail) অ্যাকাউন্ট দিয়ে সিঙ্ক চালু করুন।
+                  </p>
                 </div>
-                <div>
-                  <label className="text-[11px] text-purple-300 block mb-1">পাসওয়ার্ড</label>
-                  <input 
-                    type="password"
-                    value={adminPassword}
-                    onChange={(e) => setAdminPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full bg-[#1b1b38] border border-purple-500/30 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-400"
-                    required
-                  />
-                </div>
-                <button 
-                  type="submit"
-                  disabled={loginSubmitting}
-                  className="w-full bg-gradient-to-r from-purple-600 to-amber-500 hover:from-purple-500 hover:to-amber-400 text-black font-extrabold text-xs py-2.5 rounded-xl transition-all shadow-[0_0_20px_rgba(245,158,11,0.3)] disabled:opacity-60"
+                <button
+                  type="button"
+                  onClick={handleGoogleAdminLogin}
+                  disabled={googleLoginLoading}
+                  className="w-full bg-white hover:bg-gray-100 text-gray-900 font-bold text-xs py-2.5 px-3 rounded-xl flex items-center justify-center gap-2 transition-all shadow"
                 >
-                  {loginSubmitting ? 'যাচাই হচ্ছে...' : 'প্রবেশ করুন'}
+                  <RefreshCw size={14} className={googleLoginLoading ? 'animate-spin text-purple-600' : 'text-purple-600'} />
+                  <span>{googleLoginLoading ? 'Google লগইন হচ্ছে...' : 'Google দিয়ে ক্লাউড সিঙ্ক চালু করুন'}</span>
                 </button>
-              </form>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAdminLoginModal(false);
+                    if (pendingMenuAction) {
+                      const actionType = pendingMenuAction;
+                      setPendingMenuAction(null);
+                      openCustomBlockBuilder(actionType);
+                    }
+                  }}
+                  className="w-full bg-white/5 hover:bg-white/10 text-purple-200 font-bold text-xs py-2 rounded-xl"
+                >
+                  পরে সিঙ্ক করব (এখন এডিট করুন)
+                </button>
+              </div>
+            ) : isCloneMode ? (
+              <>
+                <form onSubmit={handleAdminLogin} className="space-y-3">
+                  <div>
+                    <label className="text-[11px] text-purple-300 block mb-1">কো-অ্যাডমিন ইমেইল</label>
+                    <input 
+                      type="email"
+                      value={adminEmail}
+                      onChange={(e) => setAdminEmail(e.target.value)}
+                      placeholder="অ্যাডমিনের দেওয়া ইমেইল লিখুন"
+                      className="w-full bg-[#1b1b38] border border-purple-500/30 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-400"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] text-purple-300 block mb-1">পাসওয়ার্ড</label>
+                    <input 
+                      type="password"
+                      value={adminPassword}
+                      onChange={(e) => setAdminPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full bg-[#1b1b38] border border-purple-500/30 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-400"
+                      required
+                    />
+                  </div>
+                  <button 
+                    type="submit"
+                    disabled={loginSubmitting}
+                    className="w-full bg-gradient-to-r from-purple-600 to-amber-500 hover:from-purple-500 hover:to-amber-400 text-black font-extrabold text-xs py-2.5 rounded-xl transition-all shadow-[0_0_20px_rgba(245,158,11,0.3)] disabled:opacity-60"
+                  >
+                    {loginSubmitting ? 'যাচাই হচ্ছে...' : 'প্রবেশ করুন'}
+                  </button>
+                </form>
+                <div className="border-t border-purple-500/25 pt-3 space-y-2">
+                  <p className="text-[10px] text-purple-300/75 text-center leading-relaxed">
+                    মূল অ্যাডমিন (rajibshahani9@gmail.com) হলে সরাসরি Google দিয়ে লগইন করতে পারেন:
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleGoogleAdminLogin}
+                    disabled={googleLoginLoading}
+                    className="w-full bg-white/90 hover:bg-white text-gray-900 font-bold text-[11px] py-2 px-3 rounded-xl flex items-center justify-center gap-2 transition-all shadow"
+                  >
+                    <RefreshCw size={13} className={googleLoginLoading ? 'animate-spin text-purple-600' : 'text-purple-600'} />
+                    <span>{googleLoginLoading ? 'Google লগইন হচ্ছে...' : 'প্রাইমারি অ্যাডমিন Google লগইন'}</span>
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={handleGoogleAdminLogin}
+                  disabled={googleLoginLoading}
+                  className="w-full bg-white hover:bg-gray-100 text-gray-900 font-bold text-xs py-2.5 px-3 rounded-xl flex items-center justify-center gap-2 transition-all shadow"
+                >
+                  <RefreshCw size={14} className={googleLoginLoading ? 'animate-spin text-purple-600' : 'text-purple-600'} />
+                  <span>
+                    {googleLoginLoading
+                      ? 'Google লগইন হচ্ছে...'
+                      : 'Google দিয়ে লগইন করুন (ক্লাউড সিঙ্ক)'}
+                  </span>
+                </button>
+                <p className="text-[10px] text-purple-300/75 text-center leading-relaxed">
+                  শেয়ার লিংক ও মোবাইলে সব আপডেট (বই ও কনটেন্ট) দেখাতে Google দিয়ে লগইন করুন।
+                </p>
+                <div className="border-t border-purple-500/25 pt-3">
+                  <form onSubmit={handleAdminLogin} className="space-y-3">
+                    <div>
+                      <label className="text-[11px] text-purple-300 block mb-1">ইমেইল</label>
+                      <input 
+                        type="email"
+                        value={adminEmail}
+                        onChange={(e) => setAdminEmail(e.target.value)}
+                        placeholder="rajibshahani9@gmail.com"
+                        className="w-full bg-[#1b1b38] border border-purple-500/30 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-400"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] text-purple-300 block mb-1">পাসওয়ার্ড</label>
+                      <input 
+                        type="password"
+                        value={adminPassword}
+                        onChange={(e) => setAdminPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full bg-[#1b1b38] border border-purple-500/30 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-400"
+                        required
+                      />
+                    </div>
+                    <button 
+                      type="submit"
+                      disabled={loginSubmitting}
+                      className="w-full bg-gradient-to-r from-purple-600 to-amber-500 hover:from-purple-500 hover:to-amber-400 text-black font-extrabold text-xs py-2.5 rounded-xl transition-all shadow-[0_0_20px_rgba(245,158,11,0.3)] disabled:opacity-60"
+                    >
+                      {loginSubmitting ? 'যাচাই হচ্ছে...' : 'প্রবেশ করুন'}
+                    </button>
+                  </form>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
 
       {/* CO-ADMIN MANAGER MODAL (Primary Admin Only) */}
-      {isPrimaryAdmin && showCoAdminModal && (
+      {canEditPrimary && showCoAdminModal && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
           <div className="bg-[#121225] border border-purple-500/50 rounded-2xl p-6 max-w-md w-full max-h-[85vh] overflow-y-auto shadow-[0_0_40px_rgba(120,50,255,0.3)] space-y-4">
             <div className="flex justify-between items-center">
@@ -5470,6 +5906,22 @@ function AppContent() {
             <p className="text-[11px] text-purple-200/80 leading-relaxed">
               একাধিক কো-অ্যাডমিন যোগ করতে পারবেন। এই ইমেইল ও পাসওয়ার্ড দিয়ে কেউ শুধুমাত্র আপনার শেয়ার করা ক্লোন লিংকে এডিট, অ্যাড ও ডিলিট করতে পারবে। মূল সাইটে কোনো পরিবর্তন হবে না।
             </p>
+            {!firebaseAdminUser && (
+              <div className="bg-amber-950/50 border border-amber-400/50 rounded-xl p-3 space-y-2">
+                <p className="text-[11px] text-amber-200 leading-relaxed">
+                  অন্য ডিভাইস থেকে কো-অ্যাডমিন যেন লগইন করতে পারে, সেজন্য Google (rajibshahani9@gmail.com) দিয়ে ক্লাউড সিঙ্ক চালু থাকা জরুরি।
+                </p>
+                <button
+                  type="button"
+                  onClick={handleGoogleAdminLogin}
+                  disabled={googleLoginLoading}
+                  className="w-full bg-amber-400 hover:bg-amber-300 text-black font-extrabold text-[11px] py-2 rounded-lg inline-flex items-center justify-center gap-1.5"
+                >
+                  <RefreshCw size={12} className={googleLoginLoading ? 'animate-spin' : ''} />
+                  {googleLoginLoading ? 'Google সিঙ্ক হচ্ছে...' : 'এখনই Google দিয়ে ক্লাউড সিঙ্ক চালু করুন'}
+                </button>
+              </div>
+            )}
             {coAdminStatusMsg && (
               <div className="bg-emerald-950/60 border border-emerald-500/50 text-emerald-200 text-xs p-2.5 rounded-xl">
                 {coAdminStatusMsg}
@@ -5551,7 +6003,7 @@ function AppContent() {
       )}
 
       {/* CLONE APP / WEBSITE MODAL (Primary Admin Only) */}
-      {isPrimaryAdmin && showCloneModal && (
+      {canEditPrimary && showCloneModal && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
           <div className="bg-[#121225] border border-purple-500/50 rounded-2xl p-6 max-w-md w-full max-h-[85vh] overflow-y-auto shadow-[0_0_40px_rgba(120,50,255,0.3)] space-y-4">
             <div className="flex justify-between items-center">
@@ -5565,6 +6017,22 @@ function AppContent() {
             <p className="text-[11px] text-purple-200/80 leading-relaxed">
               এখান থেকে আপনার পুরো ওয়েবসাইট/অ্যাপের একটি আলাদা ক্লোন লিংক তৈরি করে শেয়ার করতে পারবেন। কো-অ্যাডমিন শুধুমাত্র এই ক্লোন লিংকে আপনার দেওয়া ইমেইল-পাসওয়ার্ড ও নিজের Google ক্লাউড সিঙ্ক ব্যবহার করে এডিট করতে পারবে—মূল সাইটে কোনো পরিবর্তন হবে না।
             </p>
+            {!firebaseAdminUser && (
+              <div className="bg-amber-950/50 border border-amber-400/50 rounded-xl p-3 space-y-2">
+                <p className="text-[11px] text-amber-200 leading-relaxed">
+                  ক্লোন লিংকটি কো-অ্যাডমিনের ডিভাইসে চালু রাখতে Google (rajibshahani9@gmail.com) দিয়ে ক্লাউড সিঙ্ক চালু করুন।
+                </p>
+                <button
+                  type="button"
+                  onClick={handleGoogleAdminLogin}
+                  disabled={googleLoginLoading}
+                  className="w-full bg-amber-400 hover:bg-amber-300 text-black font-extrabold text-[11px] py-2 rounded-lg inline-flex items-center justify-center gap-1.5"
+                >
+                  <RefreshCw size={12} className={googleLoginLoading ? 'animate-spin' : ''} />
+                  {googleLoginLoading ? 'Google সিঙ্ক হচ্ছে...' : 'এখনই Google দিয়ে ক্লাউড সিঙ্ক চালু করুন'}
+                </button>
+              </div>
+            )}
             <div className="bg-[#181833] border border-purple-500/35 rounded-xl p-4 space-y-3">
               <div>
                 <label className="text-[11px] text-purple-300 block mb-1">ক্লোনের নাম (ঐচ্ছিক)</label>
@@ -5701,7 +6169,7 @@ function AppContent() {
       )}
 
       {/* SUB-CLONING MODAL (Primary Admin Only — Clone any single tab & add/assign Co-Admin) */}
-      {isPrimaryAdmin && showSubCloneModal && (() => {
+      {canEditPrimary && showSubCloneModal && (() => {
         const rawTabsForSubClone: { id: string; label: string; group: string; iconUrl?: string }[] = [
           ...(siteContent.topNavTabs || [])
             .filter((t: any) => t && t.id && t.id !== 'home')
@@ -5766,6 +6234,23 @@ function AppContent() {
               <p className="text-[11px] text-purple-200/80 leading-relaxed">
                 যেকোনো একটি আলাদা ট্যাব (যেমন: শুধুমাত্র বই, কিংবা ম্যাজিক, ব্লগ, কিউব বা সংগ্রহ) ক্লোন করে কো-অ্যাডমিন যোগ করতে পারবেন। কো-অ্যাডমিন শুধুমাত্র ওই ট্যাবটিই দেখতে ও এডিট করতে পারবে—অন্য কোনো ট্যাব বা মূল সাইটে কোনো পরিবর্তন হবে না।
               </p>
+
+              {!firebaseAdminUser && (
+                <div className="bg-amber-950/50 border border-amber-400/50 rounded-xl p-3 space-y-2">
+                  <p className="text-[11px] text-amber-200 leading-relaxed">
+                    সাব-ক্লোন লিংক ও কো-অ্যাডমিন পাসওয়ার্ড অন্য ডিভাইসে চালু করতে Google (rajibshahani9@gmail.com) দিয়ে ক্লাউড সিঙ্ক চালু করুন।
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleGoogleAdminLogin}
+                    disabled={googleLoginLoading}
+                    className="w-full bg-amber-400 hover:bg-amber-300 text-black font-extrabold text-[11px] py-2 rounded-lg inline-flex items-center justify-center gap-1.5"
+                  >
+                    <RefreshCw size={12} className={googleLoginLoading ? 'animate-spin' : ''} />
+                    {googleLoginLoading ? 'Google সিঙ্ক হচ্ছে...' : 'এখনই Google দিয়ে ক্লাউড সিঙ্ক চালু করুন'}
+                  </button>
+                </div>
+              )}
 
               {subCloneStatusMsg && (
                 <div className="bg-emerald-950/60 border border-emerald-500/50 text-emerald-200 text-xs p-2.5 rounded-xl">
@@ -6385,6 +6870,8 @@ function AppContent() {
                 const bPosY = typeof frame.posY === 'number' ? frame.posY : 50;
                 const bAspect = typeof frame.aspectHeight === 'number' ? frame.aspectHeight : 400;
                 const bZoom = typeof frame.zoom === 'number' ? frame.zoom : 100;
+                const bTopOverlap = typeof frame.topOverlap === 'number' ? Math.min(160, Math.max(0, frame.topOverlap)) : 0;
+                const isHomeBannerModal = frameKey === 'banner_home';
                 return (
                   <div className="bg-[#181833] border border-amber-400/40 rounded-xl p-3 space-y-2.5">
                     {imageModal.url.trim() && (
@@ -6497,7 +6984,7 @@ function AppContent() {
                                   ...prev,
                                   bannerFrames: {
                                     ...(prev.bannerFrames || {}),
-                                    [frameKey]: { posY: 50, aspectHeight: 400, zoom: 100 }
+                                    [frameKey]: { posY: 50, aspectHeight: 400, zoom: 100, topOverlap: 0 }
                                   }
                                 }));
                               }}
@@ -6527,6 +7014,31 @@ function AppContent() {
                         />
                       </div>
                     </div>
+                    {!isHomeBannerModal && (
+                      <div className="pt-1 border-t border-purple-500/20 text-left">
+                        <div className="flex justify-between text-[10px] text-cyan-300 font-bold mb-1">
+                          <span>হোম-ব্যাকের ব্যাকগ্রাউন্ডে তুলুন (পেজে গিয়ে সরাসরি টেনেও রাখা যাবে)</span>
+                          <span>{bTopOverlap}px</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={160}
+                          value={bTopOverlap}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            setSiteContent((prev: any) => ({
+                              ...prev,
+                              bannerFrames: {
+                                ...(prev.bannerFrames || {}),
+                                [frameKey]: { ...(prev.bannerFrames?.[frameKey] || {}), topOverlap: val }
+                              }
+                            }));
+                          }}
+                          className="w-full accent-cyan-400"
+                        />
+                      </div>
+                    )}
                   </div>
                 );
               })()}
@@ -9736,6 +10248,13 @@ function AppContent() {
 
             return (
               <div className="space-y-5">
+                {normalizeImageUrl(pageBannersMap['home'] || '') &&
+                  renderResizableImage(
+                    pageBannersMap['home'] || '',
+                    'banner_home',
+                    'Home Banner',
+                    'w-full mx-auto rounded-2xl shadow-[0_0_30px_rgba(120,50,255,0.2)]'
+                  )}
                 {/* IMAGE SLIDER BANNER WITH CENTER ALIGNMENT */}
                 {(() => {
                   const safeSliderIdx = sliderList.length > 0 ? sliderIndex % sliderList.length : 0;
@@ -9976,13 +10495,16 @@ function AppContent() {
 
             return (
               <div className="space-y-4">
-                {!isSubCloneMode && (
-                  <SubpageBackButton
-                    iconUrl={getTabMetaForPage('home').iconUrl}
-                    label={getTabMetaForPage('home').label}
-                    onClick={() => handlePageChange('home')}
-                    variant="home"
-                  />
+                {renderTopNavWithBanner(
+                  'about-shahani',
+                  !isSubCloneMode ? (
+                    <SubpageBackButton
+                      iconUrl={getTabMetaForPage('home').iconUrl}
+                      label={getTabMetaForPage('home').label}
+                      onClick={() => handlePageChange('home')}
+                      variant="home"
+                    />
+                  ) : null
                 )}
 
                 <div className="bg-gradient-to-br from-[#13132b] via-[#101022] to-[#16122d] border border-purple-500/40 rounded-2xl p-5 sm:p-6 shadow-[0_0_35px_rgba(120,50,255,0.15)] relative space-y-4">
@@ -10082,27 +10604,7 @@ function AppContent() {
 
             return (
               <div className="space-y-4">
-                {renderSubpageTopBar('certificates-tab')}
-
-                {/* ONLY BANNER ON TOP */}
-                <div className="space-y-2 text-center">
-                  {isAdmin && (
-                    <div className="flex justify-center mb-1">
-                      <button 
-                        onClick={() => openImageEditorModal(`banner_certificates-tab`, pageBannersMap['certificates-tab'] || '', 'সার্টিফিকেট ব্যানার ইমেজ (ড্রাইভ লিংক)', true)}
-                        className="bg-amber-500 text-black px-3 py-1.5 rounded-xl text-xs font-bold shadow hover:brightness-110 transition-all inline-flex items-center gap-1.5"
-                      >
-                        <ImageIcon size={14} /> ব্যানার ইমেজ পরিবর্তন করুন
-                      </button>
-                    </div>
-                  )}
-                  {renderResizableImage(
-                    pageBannersMap['certificates-tab'] || "",
-                    `banner_certificates-tab`,
-                    'Certificates Banner',
-                    'w-full mx-auto rounded-2xl shadow-[0_0_30px_rgba(120,50,255,0.2)]'
-                  )}
-                </div>
+                {renderTopNavWithBanner('certificates-tab', renderSubpageTopBar('certificates-tab'), true)}
 
                 {renderPageSectionsList('certificates-tab', certBuiltIn, certOrder, certCustom, certLabels, renderCertSection)}
               </div>
@@ -10636,46 +11138,49 @@ function AppContent() {
 
             return (
               <div className="space-y-4">
-                {renderSubpageTopBar(
+                {renderTopNavWithBanner(
                   'career-tab',
-                  showCareerShortcuts ? (
-                    <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap">
-                      {(!isSubCloneMode || isPageAllowedInSubClone('certificates-tab')) && (
-                        <button
-                          type="button"
-                          onClick={() => handlePageChange('certificates-tab')}
-                          title={certFeatureMeta.label || 'সার্টিফিকেট'}
-                          className="shrink-0 w-[72px] h-[72px] min-[380px]:w-[78px] min-[380px]:h-[78px] sm:w-[88px] sm:h-[88px] flex flex-col items-center justify-center gap-0.5 px-1.5 py-1.5 rounded-xl border border-purple-500/35 bg-[#1b1b38]/95 hover:border-amber-400/60 hover:bg-purple-900/40 text-purple-100 transition-all overflow-hidden shadow-sm cursor-pointer"
-                        >
-                          <img
-                            src={normalizeImageUrl(certFeatureMeta.iconUrl)}
-                            alt={certFeatureMeta.label || 'সার্টিফিকেট'}
-                            className="w-9 h-9 min-[380px]:w-10 min-[380px]:h-10 sm:w-11 sm:h-11 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)] shrink-0"
-                          />
-                          <span className="text-[9.5px] min-[390px]:text-[10px] sm:text-[11px] font-['Aikya','Poppins',sans-serif] font-bold leading-tight whitespace-nowrap truncate max-w-full">
-                            {certFeatureMeta.label || 'সার্টিফিকেট'}
-                          </span>
-                        </button>
-                      )}
-                      {(!isSubCloneMode || isPageAllowedInSubClone('education-tab')) && (
-                        <button
-                          type="button"
-                          onClick={() => handlePageChange('education-tab')}
-                          title={eduFeatureMeta.label || 'এডুকেশন'}
-                          className="shrink-0 w-[72px] h-[72px] min-[380px]:w-[78px] min-[380px]:h-[78px] sm:w-[88px] sm:h-[88px] flex flex-col items-center justify-center gap-0.5 px-1.5 py-1.5 rounded-xl border border-purple-500/35 bg-[#1b1b38]/95 hover:border-amber-400/60 hover:bg-purple-900/40 text-purple-100 transition-all overflow-hidden shadow-sm cursor-pointer"
-                        >
-                          <img
-                            src={normalizeImageUrl(eduFeatureMeta.iconUrl)}
-                            alt={eduFeatureMeta.label || 'এডুকেশন'}
-                            className="w-9 h-9 min-[380px]:w-10 min-[380px]:h-10 sm:w-11 sm:h-11 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)] shrink-0"
-                          />
-                          <span className="text-[9.5px] min-[390px]:text-[10px] sm:text-[11px] font-['Aikya','Poppins',sans-serif] font-bold leading-tight whitespace-nowrap truncate max-w-full">
-                            {eduFeatureMeta.label || 'এডুকেশন'}
-                          </span>
-                        </button>
-                      )}
-                    </div>
-                  ) : undefined
+                  renderSubpageTopBar(
+                    'career-tab',
+                    showCareerShortcuts ? (
+                      <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap">
+                        {(!isSubCloneMode || isPageAllowedInSubClone('certificates-tab')) && (
+                          <button
+                            type="button"
+                            onClick={() => handlePageChange('certificates-tab')}
+                            title={certFeatureMeta.label || 'সার্টিফিকেট'}
+                            className="shrink-0 w-[72px] h-[72px] min-[380px]:w-[78px] min-[380px]:h-[78px] sm:w-[88px] sm:h-[88px] flex flex-col items-center justify-center gap-0.5 px-1.5 py-1.5 rounded-xl border border-purple-500/35 bg-[#1b1b38]/85 backdrop-blur-sm hover:border-amber-400/60 hover:bg-purple-900/50 text-purple-100 transition-all overflow-hidden shadow-sm cursor-pointer"
+                          >
+                            <img
+                              src={normalizeImageUrl(certFeatureMeta.iconUrl)}
+                              alt={certFeatureMeta.label || 'সার্টিফিকেট'}
+                              className="w-9 h-9 min-[380px]:w-10 min-[380px]:h-10 sm:w-11 sm:h-11 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)] shrink-0"
+                            />
+                            <span className="text-[9.5px] min-[390px]:text-[10px] sm:text-[11px] font-['Aikya','Poppins',sans-serif] font-bold leading-tight whitespace-nowrap truncate max-w-full">
+                              {certFeatureMeta.label || 'সার্টিফিকেট'}
+                            </span>
+                          </button>
+                        )}
+                        {(!isSubCloneMode || isPageAllowedInSubClone('education-tab')) && (
+                          <button
+                            type="button"
+                            onClick={() => handlePageChange('education-tab')}
+                            title={eduFeatureMeta.label || 'এডুকেশন'}
+                            className="shrink-0 w-[72px] h-[72px] min-[380px]:w-[78px] min-[380px]:h-[78px] sm:w-[88px] sm:h-[88px] flex flex-col items-center justify-center gap-0.5 px-1.5 py-1.5 rounded-xl border border-purple-500/35 bg-[#1b1b38]/85 backdrop-blur-sm hover:border-amber-400/60 hover:bg-purple-900/50 text-purple-100 transition-all overflow-hidden shadow-sm cursor-pointer"
+                          >
+                            <img
+                              src={normalizeImageUrl(eduFeatureMeta.iconUrl)}
+                              alt={eduFeatureMeta.label || 'এডুকেশন'}
+                              className="w-9 h-9 min-[380px]:w-10 min-[380px]:h-10 sm:w-11 sm:h-11 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)] shrink-0"
+                            />
+                            <span className="text-[9.5px] min-[390px]:text-[10px] sm:text-[11px] font-['Aikya','Poppins',sans-serif] font-bold leading-tight whitespace-nowrap truncate max-w-full">
+                              {eduFeatureMeta.label || 'এডুকেশন'}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    ) : undefined
+                  )
                 )}
 
                 {renderPageSectionsList('career-tab', careerBuiltIn, careerOrder, careerCustom, careerLabels, renderCareerSection)}
@@ -10773,7 +11278,7 @@ function AppContent() {
 
             return (
               <div className="space-y-4">
-                {renderSubpageTopBar('art-tab')}
+                {renderTopNavWithBanner('art-tab', renderSubpageTopBar('art-tab'))}
 
                 {renderPageSectionsList('art-tab', artBuiltIn, artOrder, artCustom, artLabels, renderArtSection)}
               </div>
@@ -10817,14 +11322,17 @@ function AppContent() {
 
             return (
               <div className="space-y-4">
-                {renderSubpageTopBar(
+                {renderTopNavWithBanner(
                   currentPage,
-                  <SubpageBackButton
-                    iconUrl={getTabMetaForPage('books').iconUrl}
-                    label={getTabMetaForPage('books').label}
-                    onClick={() => handlePageChange('books')}
-                    variant="parent"
-                  />
+                  renderSubpageTopBar(
+                    currentPage,
+                    <SubpageBackButton
+                      iconUrl={getTabMetaForPage('books').iconUrl}
+                      label={getTabMetaForPage('books').label}
+                      onClick={() => handlePageChange('books')}
+                      variant="parent"
+                    />
+                  )
                 )}
 
                 <h1 className="text-2xl sm:text-4xl font-extrabold text-amber-300 font-['Aikya','Poppins',sans-serif] text-center tracking-wide py-3">
@@ -10857,6 +11365,7 @@ function AppContent() {
                 onSaveBlog={handleSaveBlogPost}
                 onDeleteBlog={handleDeleteBlogPost}
                 onOpenLightbox={(url) => setLightboxImageUrl(url)}
+                {...getSubViewBannerProps('blog')}
               />
             );
           })()
@@ -10887,6 +11396,7 @@ function AppContent() {
             onBackHome={() => handlePageChange('home')}
             onBackMagic={() => handlePageChange('raj-magic-show')}
             hideHomeButton={isSubCloneMode}
+            {...getSubViewBannerProps('tas-vanish')}
           />
         ) : currentPage === 'tas-prediction' ? (
           /* TAS PREDICTION MAGIC VIEW */
@@ -10915,6 +11425,7 @@ function AppContent() {
             onBackHome={() => handlePageChange('home')}
             onBackMagic={() => handlePageChange('raj-magic-show')}
             hideHomeButton={isSubCloneMode}
+            {...getSubViewBannerProps('tas-prediction')}
           />
         ) : currentPage === 'pin-card' ? (
           /* PIN CARD MAGIC VIEW */
@@ -10944,6 +11455,7 @@ function AppContent() {
             onBackHome={() => handlePageChange('home')}
             onBackMagic={() => handlePageChange('raj-magic-show')}
             hideHomeButton={isSubCloneMode}
+            {...getSubViewBannerProps('pin-card')}
           />
         ) : currentPage === 'taser-ghori' ? (
           /* TASER GHORI (CARD CLOCK) MAGIC VIEW */
@@ -10972,6 +11484,7 @@ function AppContent() {
             onBackHome={() => handlePageChange('home')}
             onBackMagic={() => handlePageChange('raj-magic-show')}
             hideHomeButton={isSubCloneMode}
+            {...getSubViewBannerProps('taser-ghori')}
           />
         ) : currentPage === 'iskaponer-tekka' ? (
           /* ISKAPONER TEKKA (THREE-CARD MONTE) MAGIC VIEW */
@@ -11000,6 +11513,7 @@ function AppContent() {
             onBackHome={() => handlePageChange('home')}
             onBackMagic={() => handlePageChange('raj-magic-show')}
             hideHomeButton={isSubCloneMode}
+            {...getSubViewBannerProps('iskaponer-tekka')}
           />
         ) : (
           /* SUBPAGE VIEW */
@@ -11389,161 +11903,145 @@ function AppContent() {
 
             return (
               <div className="space-y-4">
-                {currentPage === 'raj-magic-show' ? (
-                  <div className="w-full grid grid-flow-col auto-cols-fr items-stretch gap-1 sm:gap-1.5">
-                    {!isSubCloneMode && (
-                      <SubpageBackButton
-                        iconUrl={getTabMetaForPage('home').iconUrl}
-                        label={getTabMetaForPage('home').label}
-                        onClick={() => handlePageChange('home')}
-                        variant="home"
-                        fluid
-                      />
-                    )}
-                    <a
-                      href="https://midnight-magician.vercel.app/"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title="Magic App"
-                      className="w-full aspect-square min-w-0 bg-[#12122a] hover:bg-[#1b1b3d] border border-cyan-400/50 hover:border-cyan-300 px-0.5 sm:px-1.5 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors shadow-[0_0_15px_rgba(34,211,238,0.25)] overflow-hidden"
-                    >
-                      <img
-                        src="/assets/midnight-magician-logo.png"
-                        alt="Magic App"
-                        className="w-6 h-6 min-[380px]:w-7 min-[380px]:h-7 min-[430px]:w-8 min-[430px]:h-8 sm:w-11 sm:h-11 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)] shrink-0"
-                      />
-                      <span className="text-[7.5px] min-[370px]:text-[8.5px] min-[430px]:text-[9.5px] sm:text-[11px] font-['Aikya','Poppins',sans-serif] font-bold text-cyan-200 leading-tight whitespace-nowrap max-w-full truncate px-0.5">
-                        Magic App
-                      </span>
-                    </a>
-                    <button
-                      type="button"
-                      onClick={() => handlePageChange('tas-vanish')}
-                      title="তাস ভ্যানিস"
-                      className="w-full aspect-square min-w-0 bg-[#12122a] hover:bg-[#1b1b3d] border border-amber-400/50 hover:border-amber-300 px-0.5 sm:px-1.5 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors shadow-[0_0_15px_rgba(245,158,11,0.25)] overflow-hidden cursor-pointer"
-                    >
-                      <img
-                        src="/assets/aistudio/card__Logo_91ce8353.png"
-                        alt="তাস ভ্যানিস"
-                        className="w-6 h-6 min-[380px]:w-7 min-[380px]:h-7 min-[430px]:w-8 min-[430px]:h-8 sm:w-11 sm:h-11 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)] shrink-0"
-                      />
-                      <span className="text-[7.5px] min-[370px]:text-[8.5px] min-[430px]:text-[9.5px] sm:text-[11px] font-['Aikya','Poppins',sans-serif] font-bold text-amber-200 leading-tight whitespace-nowrap max-w-full truncate px-0.5">
-                        তাস ভ্যানিস
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handlePageChange('tas-prediction')}
-                      title="তাস প্রেডিকশন"
-                      className="w-full aspect-square min-w-0 bg-[#12122a] hover:bg-[#1b1b3d] border border-sky-400/50 hover:border-sky-300 px-0.5 sm:px-1.5 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors shadow-[0_0_15px_rgba(56,189,248,0.25)] overflow-hidden cursor-pointer"
-                    >
-                      <img
-                        src="/assets/aistudio/Card_PPP_64d477c3.png"
-                        alt="তাস প্রেডিকশন"
-                        className="w-6 h-6 min-[380px]:w-7 min-[380px]:h-7 min-[430px]:w-8 min-[430px]:h-8 sm:w-11 sm:h-11 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)] shrink-0"
-                      />
-                      <span className="text-[7.5px] min-[370px]:text-[8.5px] min-[430px]:text-[9.5px] sm:text-[11px] font-['Aikya','Poppins',sans-serif] font-bold text-sky-200 leading-tight whitespace-nowrap max-w-full truncate px-0.5">
-                        তাস প্রেডিকশন
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        try {
-                          if (document.documentElement?.requestFullscreen && !document.fullscreenElement) {
-                            void document.documentElement.requestFullscreen().catch(() => {});
-                          }
-                        } catch {
-                          // Fallback fullscreen lock screen still applies
-                        }
-                        handlePageChange('pin-card');
-                      }}
-                      title="পিন কার্ড"
-                      className="w-full aspect-square min-w-0 bg-[#12122a] hover:bg-[#1b1b3d] border border-emerald-400/50 hover:border-emerald-300 px-0.5 sm:px-1.5 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors shadow-[0_0_15px_rgba(16,185,129,0.25)] overflow-hidden cursor-pointer"
-                    >
-                      <img
-                        src="/assets/aistudio/Pin_Card_3fbe59ac.png"
-                        alt="পিন কার্ড"
-                        className="w-6 h-6 min-[380px]:w-7 min-[380px]:h-7 min-[430px]:w-8 min-[430px]:h-8 sm:w-11 sm:h-11 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)] shrink-0"
-                      />
-                      <span className="text-[7.5px] min-[370px]:text-[8.5px] min-[430px]:text-[9.5px] sm:text-[11px] font-['Aikya','Poppins',sans-serif] font-bold text-emerald-200 leading-tight whitespace-nowrap max-w-full truncate px-0.5">
-                        পিন কার্ড
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handlePageChange('taser-ghori')}
-                      title="তাসের ঘড়ি"
-                      className="w-full aspect-square min-w-0 bg-[#12122a] hover:bg-[#1b1b3d] border border-rose-400/50 hover:border-rose-300 px-0.5 sm:px-1.5 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors shadow-[0_0_15px_rgba(244,63,94,0.25)] overflow-hidden cursor-pointer"
-                    >
-                      <img
-                        src="/assets/aistudio/Card_Clock_e1f093bf.png"
-                        alt="তাসের ঘড়ি"
-                        className="w-6 h-6 min-[380px]:w-7 min-[380px]:h-7 min-[430px]:w-8 min-[430px]:h-8 sm:w-11 sm:h-11 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)] shrink-0"
-                      />
-                      <span className="text-[7.5px] min-[370px]:text-[8.5px] min-[430px]:text-[9.5px] sm:text-[11px] font-['Aikya','Poppins',sans-serif] font-bold text-rose-200 leading-tight whitespace-nowrap max-w-full truncate px-0.5">
-                        তাসের ঘড়ি
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handlePageChange('iskaponer-tekka')}
-                      title="ইস্কাপনের টেক্কা"
-                      className="w-full aspect-square min-w-0 bg-[#12122a] hover:bg-[#1b1b3d] border border-fuchsia-400/50 hover:border-fuchsia-300 px-0.5 sm:px-1.5 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors shadow-[0_0_15px_rgba(217,70,239,0.25)] overflow-hidden cursor-pointer"
-                    >
-                      <img
-                        src="/assets/aistudio/df_e0688293.png"
-                        alt="ইস্কাপনের টেক্কা"
-                        className="w-6 h-6 min-[380px]:w-7 min-[380px]:h-7 min-[430px]:w-8 min-[430px]:h-8 sm:w-11 sm:h-11 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)] shrink-0"
-                      />
-                      <span className="text-[7.5px] min-[370px]:text-[8.5px] min-[430px]:text-[9.5px] sm:text-[11px] font-['Aikya','Poppins',sans-serif] font-bold text-fuchsia-200 leading-tight whitespace-nowrap max-w-full truncate px-0.5">
-                        ইস্কাপনের টেক্কা
-                      </span>
-                    </button>
-                    {(Array.isArray(siteContent.pageInnerTabs?.['raj-magic-show']) ? siteContent.pageInnerTabs['raj-magic-show'] : []).map((tab: any) => (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => handlePageChange(tab.id)}
-                        title={tab.label || 'ট্যাব'}
-                        className="w-full aspect-square min-w-0 bg-[#1b1b38]/95 border border-purple-500/35 text-purple-100 hover:border-amber-400/60 hover:bg-purple-900/40 px-0.5 sm:px-1.5 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all overflow-hidden cursor-pointer"
+                {renderTopNavWithBanner(
+                  currentPage,
+                  currentPage === 'raj-magic-show' ? (
+                    <div className="w-full grid grid-flow-col auto-cols-fr items-stretch gap-1 sm:gap-1.5">
+                      {!isSubCloneMode && (
+                        <SubpageBackButton
+                          iconUrl={getTabMetaForPage('home').iconUrl}
+                          label={getTabMetaForPage('home').label}
+                          onClick={() => handlePageChange('home')}
+                          variant="home"
+                          fluid
+                        />
+                      )}
+                      <a
+                        href="https://midnight-magician.vercel.app/"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Magic App"
+                        className="w-full aspect-square min-w-0 bg-[#12122a]/85 backdrop-blur-sm hover:bg-[#1b1b3d] border border-cyan-400/50 hover:border-cyan-300 px-0.5 sm:px-1.5 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors shadow-[0_0_15px_rgba(34,211,238,0.25)] overflow-hidden"
                       >
                         <img
-                          src={normalizeImageUrl(tab.iconUrl)}
-                          alt={tab.label || 'Tab'}
+                          src="/assets/midnight-magician-logo.png"
+                          alt="Magic App"
                           className="w-6 h-6 min-[380px]:w-7 min-[380px]:h-7 min-[430px]:w-8 min-[430px]:h-8 sm:w-11 sm:h-11 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)] shrink-0"
                         />
-                        {tab.label && (
-                          <span className="text-[7.5px] min-[370px]:text-[8.5px] min-[430px]:text-[9.5px] sm:text-[11px] font-['Aikya','Poppins',sans-serif] font-bold leading-tight whitespace-nowrap max-w-full truncate px-0.5">
-                            {tab.label}
-                          </span>
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  renderSubpageTopBar(currentPage)
-                )}
-
-                {/* HEADER BANNER FOR EACH SUBPAGE */}
-                <div className="space-y-2 text-center">
-                  {isAdmin && (
-                    <div className="flex justify-center mb-1">
-                      <button 
-                        onClick={() => openImageEditorModal(`banner_${currentPage}`, pageBannersMap[currentPage] || '', 'সাব-পেজ ব্যানার ইমেজ (ড্রাইভ লিংক)', true)}
-                        className="bg-amber-500 text-black px-3 py-1.5 rounded-xl text-xs font-bold shadow hover:brightness-110 transition-all inline-flex items-center gap-1.5"
+                        <span className="text-[7.5px] min-[370px]:text-[8.5px] min-[430px]:text-[9.5px] sm:text-[11px] font-['Aikya','Poppins',sans-serif] font-bold text-cyan-200 leading-tight whitespace-nowrap max-w-full truncate px-0.5">
+                          Magic App
+                        </span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => handlePageChange('tas-vanish')}
+                        title="তাস ভ্যানিস"
+                        className="w-full aspect-square min-w-0 bg-[#12122a]/85 backdrop-blur-sm hover:bg-[#1b1b3d] border border-amber-400/50 hover:border-amber-300 px-0.5 sm:px-1.5 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors shadow-[0_0_15px_rgba(245,158,11,0.25)] overflow-hidden cursor-pointer"
                       >
-                        <ImageIcon size={14} /> ব্যানার ইমেজ পরিবর্তন করুন
+                        <img
+                          src="/assets/aistudio/card__Logo_91ce8353.png"
+                          alt="তাস ভ্যানিস"
+                          className="w-6 h-6 min-[380px]:w-7 min-[380px]:h-7 min-[430px]:w-8 min-[430px]:h-8 sm:w-11 sm:h-11 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)] shrink-0"
+                        />
+                        <span className="text-[7.5px] min-[370px]:text-[8.5px] min-[430px]:text-[9.5px] sm:text-[11px] font-['Aikya','Poppins',sans-serif] font-bold text-amber-200 leading-tight whitespace-nowrap max-w-full truncate px-0.5">
+                          তাস ভ্যানিস
+                        </span>
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => handlePageChange('tas-prediction')}
+                        title="তাস প্রেডিকশন"
+                        className="w-full aspect-square min-w-0 bg-[#12122a]/85 backdrop-blur-sm hover:bg-[#1b1b3d] border border-sky-400/50 hover:border-sky-300 px-0.5 sm:px-1.5 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors shadow-[0_0_15px_rgba(56,189,248,0.25)] overflow-hidden cursor-pointer"
+                      >
+                        <img
+                          src="/assets/aistudio/Card_PPP_64d477c3.png"
+                          alt="তাস প্রেডিকশন"
+                          className="w-6 h-6 min-[380px]:w-7 min-[380px]:h-7 min-[430px]:w-8 min-[430px]:h-8 sm:w-11 sm:h-11 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)] shrink-0"
+                        />
+                        <span className="text-[7.5px] min-[370px]:text-[8.5px] min-[430px]:text-[9.5px] sm:text-[11px] font-['Aikya','Poppins',sans-serif] font-bold text-sky-200 leading-tight whitespace-nowrap max-w-full truncate px-0.5">
+                          তাস প্রেডিকশন
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          try {
+                            if (document.documentElement?.requestFullscreen && !document.fullscreenElement) {
+                              void document.documentElement.requestFullscreen().catch(() => {});
+                            }
+                          } catch {
+                            // Fallback fullscreen lock screen still applies
+                          }
+                          handlePageChange('pin-card');
+                        }}
+                        title="পিন কার্ড"
+                        className="w-full aspect-square min-w-0 bg-[#12122a]/85 backdrop-blur-sm hover:bg-[#1b1b3d] border border-emerald-400/50 hover:border-emerald-300 px-0.5 sm:px-1.5 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors shadow-[0_0_15px_rgba(16,185,129,0.25)] overflow-hidden cursor-pointer"
+                      >
+                        <img
+                          src="/assets/aistudio/Pin_Card_3fbe59ac.png"
+                          alt="পিন কার্ড"
+                          className="w-6 h-6 min-[380px]:w-7 min-[380px]:h-7 min-[430px]:w-8 min-[430px]:h-8 sm:w-11 sm:h-11 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)] shrink-0"
+                        />
+                        <span className="text-[7.5px] min-[370px]:text-[8.5px] min-[430px]:text-[9.5px] sm:text-[11px] font-['Aikya','Poppins',sans-serif] font-bold text-emerald-200 leading-tight whitespace-nowrap max-w-full truncate px-0.5">
+                          পিন কার্ড
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handlePageChange('taser-ghori')}
+                        title="তাসের ঘড়ি"
+                        className="w-full aspect-square min-w-0 bg-[#12122a]/85 backdrop-blur-sm hover:bg-[#1b1b3d] border border-rose-400/50 hover:border-rose-300 px-0.5 sm:px-1.5 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors shadow-[0_0_15px_rgba(244,63,94,0.25)] overflow-hidden cursor-pointer"
+                      >
+                        <img
+                          src="/assets/aistudio/Card_Clock_e1f093bf.png"
+                          alt="তাসের ঘড়ি"
+                          className="w-6 h-6 min-[380px]:w-7 min-[380px]:h-7 min-[430px]:w-8 min-[430px]:h-8 sm:w-11 sm:h-11 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)] shrink-0"
+                        />
+                        <span className="text-[7.5px] min-[370px]:text-[8.5px] min-[430px]:text-[9.5px] sm:text-[11px] font-['Aikya','Poppins',sans-serif] font-bold text-rose-200 leading-tight whitespace-nowrap max-w-full truncate px-0.5">
+                          তাসের ঘড়ি
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handlePageChange('iskaponer-tekka')}
+                        title="ইস্কাপনের টেক্কা"
+                        className="w-full aspect-square min-w-0 bg-[#12122a]/85 backdrop-blur-sm hover:bg-[#1b1b3d] border border-fuchsia-400/50 hover:border-fuchsia-300 px-0.5 sm:px-1.5 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors shadow-[0_0_15px_rgba(217,70,239,0.25)] overflow-hidden cursor-pointer"
+                      >
+                        <img
+                          src="/assets/aistudio/df_e0688293.png"
+                          alt="ইস্কাপনের টেক্কা"
+                          className="w-6 h-6 min-[380px]:w-7 min-[380px]:h-7 min-[430px]:w-8 min-[430px]:h-8 sm:w-11 sm:h-11 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)] shrink-0"
+                        />
+                        <span className="text-[7.5px] min-[370px]:text-[8.5px] min-[430px]:text-[9.5px] sm:text-[11px] font-['Aikya','Poppins',sans-serif] font-bold text-fuchsia-200 leading-tight whitespace-nowrap max-w-full truncate px-0.5">
+                          ইস্কাপনের টেক্কা
+                        </span>
+                      </button>
+                      {(Array.isArray(siteContent.pageInnerTabs?.['raj-magic-show']) ? siteContent.pageInnerTabs['raj-magic-show'] : []).map((tab: any) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => handlePageChange(tab.id)}
+                          title={tab.label || 'ট্যাব'}
+                          className="w-full aspect-square min-w-0 bg-[#1b1b38]/85 backdrop-blur-sm border border-purple-500/35 text-purple-100 hover:border-amber-400/60 hover:bg-purple-900/50 px-0.5 sm:px-1.5 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all overflow-hidden cursor-pointer"
+                        >
+                          <img
+                            src={normalizeImageUrl(tab.iconUrl)}
+                            alt={tab.label || 'Tab'}
+                            className="w-6 h-6 min-[380px]:w-7 min-[380px]:h-7 min-[430px]:w-8 min-[430px]:h-8 sm:w-11 sm:h-11 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)] shrink-0"
+                          />
+                          {tab.label && (
+                            <span className="text-[7.5px] min-[370px]:text-[8.5px] min-[430px]:text-[9.5px] sm:text-[11px] font-['Aikya','Poppins',sans-serif] font-bold leading-tight whitespace-nowrap max-w-full truncate px-0.5">
+                              {tab.label}
+                            </span>
+                          )}
+                        </button>
+                      ))}
                     </div>
-                  )}
-                  {renderResizableImage(
-                    pageBannersMap[currentPage] || "",
-                    `banner_${currentPage}`,
-                    'Subpage Banner',
-                    'w-full mx-auto rounded-2xl shadow-[0_0_30px_rgba(120,50,255,0.2)]'
-                  )}
-                </div>
+                  ) : (
+                    renderSubpageTopBar(currentPage)
+                  ),
+                  true
+                )}
 
                 {renderPageSectionsList(currentPage, subBuiltIn, subOrder, subCustom, subLabels, renderSubSection)}
                 {renderDeletedBuiltInRestoreBar(currentPage, subBuiltIn, subLabels)}

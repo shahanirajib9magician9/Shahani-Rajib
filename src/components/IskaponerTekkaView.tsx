@@ -15,6 +15,8 @@ interface IskaponerTekkaViewProps {
   onBackHome: () => void;
   onBackMagic: () => void;
   hideHomeButton?: boolean;
+  topBannerNode?: React.ReactNode;
+  topBannerOverlapPx?: number;
 }
 
 type SlotId = 'left' | 'center' | 'right';
@@ -96,7 +98,9 @@ export default function IskaponerTekkaView({
   onEditDesc,
   onBackHome,
   onBackMagic,
-  hideHomeButton = false
+  hideHomeButton = false,
+  topBannerNode,
+  topBannerOverlapPx = 0
 }: IskaponerTekkaViewProps) {
   const [slots, setSlots] = useState<Record<SlotId, MonteCard['id'] | null>>({ ...INITIAL_SLOTS });
   const [flippedMap, setFlippedMap] = useState<Record<string, boolean>>({});
@@ -464,21 +468,31 @@ export default function IskaponerTekkaView({
   return (
     <div className="space-y-5">
       {/* Top Navigation Bar */}
-      <div className="w-full flex items-center gap-1.5 sm:gap-2 flex-wrap">
-        {!hideHomeButton && (
+      <div className="relative">
+        <div className="relative z-20 w-full flex items-center gap-1.5 sm:gap-2 flex-wrap">
+          {!hideHomeButton && (
+            <SubpageBackButton
+              iconUrl={homeIconUrl}
+              label={homeLabel}
+              onClick={onBackHome}
+              variant="home"
+            />
+          )}
           <SubpageBackButton
-            iconUrl={homeIconUrl}
-            label={homeLabel}
-            onClick={onBackHome}
-            variant="home"
+            iconUrl={magicIconUrl}
+            label={magicLabel}
+            onClick={onBackMagic}
+            variant="parent"
           />
+        </div>
+        {topBannerNode && (
+          <div
+            className="relative z-10 text-center"
+            style={{ marginTop: topBannerOverlapPx ? `${16 - topBannerOverlapPx}px` : '16px' }}
+          >
+            {topBannerNode}
+          </div>
         )}
-        <SubpageBackButton
-          iconUrl={magicIconUrl}
-          label={magicLabel}
-          onClick={onBackMagic}
-          variant="parent"
-        />
       </div>
 
       {/* Header Card with Admin Edit Options */}

@@ -26,7 +26,7 @@ export default function SubpageBackButton({
       type="button"
       onClick={onClick}
       title={title || label}
-      className={`relative bg-[#1b1b38]/95 hover:bg-purple-900/45 border flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-all shadow-sm overflow-hidden ${
+      className={`relative bg-[#1b1b38]/85 backdrop-blur-sm hover:bg-purple-900/55 border flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-all shadow-sm overflow-hidden ${
         fluid
           ? 'w-full aspect-square min-w-0 px-0.5 sm:px-1.5 py-1 rounded-xl'
           : compact

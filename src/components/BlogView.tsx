@@ -66,6 +66,8 @@ interface BlogViewProps {
   onSaveBlog: (post: { id?: string; title: string; excerpt: string; blocks: BlogBlock[] }) => Promise<void> | void;
   onDeleteBlog: (blogId: string) => Promise<void> | void;
   onOpenLightbox?: (url: string) => void;
+  topBannerNode?: React.ReactNode;
+  topBannerOverlapPx?: number;
 }
 
 function isSafeHttpUrl(url: string): boolean {
@@ -993,7 +995,9 @@ export default function BlogView({
   hideHomeButton = false,
   onSaveBlog,
   onDeleteBlog,
-  onOpenLightbox
+  onOpenLightbox,
+  topBannerNode,
+  topBannerOverlapPx = 0
 }: BlogViewProps) {
   const [mode, setMode] = useState<'list' | 'detail' | 'compose'>('list');
   const [selectedBlogId, setSelectedBlogId] = useState<string | null>(null);
@@ -1459,40 +1463,50 @@ export default function BlogView({
 
   return (
     <div className="space-y-5">
-      {/* Top Bar: Home Icon Back + Context Actions */}
-      <div className="w-full flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-2">
-          {!hideHomeButton && (
-            <SubpageBackButton
-              iconUrl={homeIconUrl}
-              label={homeLabel || 'হোম'}
-              onClick={onBackHome}
-              variant="home"
-            />
-          )}
-          {mode !== 'list' && (
-            <SubpageBackButton
-              iconUrl={blogIconUrl}
-              label="ব্লগ তালিকা"
-              onClick={() => {
-                setMode('list');
-                setSelectedBlogId(null);
-                setContextMenu(null);
-                setSideMenuTool(null);
-              }}
-              variant="parent"
-            />
+      {/* Top Bar: Home Icon Back + Context Actions (with optional background banner) */}
+      <div className="relative">
+        <div className="relative z-20 w-full flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            {!hideHomeButton && (
+              <SubpageBackButton
+                iconUrl={homeIconUrl}
+                label={homeLabel || 'হোম'}
+                onClick={onBackHome}
+                variant="home"
+              />
+            )}
+            {mode !== 'list' && (
+              <SubpageBackButton
+                iconUrl={blogIconUrl}
+                label="ব্লগ তালিকা"
+                onClick={() => {
+                  setMode('list');
+                  setSelectedBlogId(null);
+                  setContextMenu(null);
+                  setSideMenuTool(null);
+                }}
+                variant="parent"
+              />
+            )}
+          </div>
+
+          {isAdmin && mode === 'list' && (
+            <button
+              type="button"
+              onClick={openNewComposer}
+              className="bg-gradient-to-r from-purple-600 to-amber-500 hover:brightness-110 text-black font-bold text-xs px-3 py-2 rounded-xl inline-flex items-center gap-1.5 shadow-[0_0_15px_rgba(245,158,11,0.3)] cursor-pointer transition-all"
+            >
+              <Plus size={14} /> নতুন ব্লগ লিখুন
+            </button>
           )}
         </div>
-
-        {isAdmin && mode === 'list' && (
-          <button
-            type="button"
-            onClick={openNewComposer}
-            className="bg-gradient-to-r from-purple-600 to-amber-500 hover:brightness-110 text-black font-bold text-xs px-3 py-2 rounded-xl inline-flex items-center gap-1.5 shadow-[0_0_15px_rgba(245,158,11,0.3)] cursor-pointer transition-all"
+        {topBannerNode && (
+          <div
+            className="relative z-10 text-center"
+            style={{ marginTop: topBannerOverlapPx ? `${16 - topBannerOverlapPx}px` : '16px' }}
           >
-            <Plus size={14} /> নতুন ব্লগ লিখুন
-          </button>
+            {topBannerNode}
+          </div>
         )}
       </div>
 
