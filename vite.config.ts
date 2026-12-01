@@ -42,6 +42,15 @@ export default defineConfig(() => {
               purpose: 'maskable',
             },
           ],
+          shortcuts: [
+            {
+              name: 'ম্যাচকুলেটর',
+              short_name: 'ম্যাচকুলেটর',
+              description: 'দিয়াশলাই কাঠির ক্যালকুলেটর খুলুন',
+              url: '/?page=inner_tab_matchculator',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+          ],
         },
         workbox: {
           // Precache only core app shell & icons (avoid eagerly downloading ~24MB of subpage PNGs upfront)
@@ -50,7 +59,7 @@ export default defineConfig(() => {
           clientsClaim: true,
           skipWaiting: true,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          navigateFallbackDenylist: [/^\/api\//, /^\/robots\.txt$/, /^\/sitemap\.xml$/],
+          navigateFallbackDenylist: [/^\/api\//, /^\/robots\.txt$/, /^\/sitemap\.xml$/, /^\/matchculator-manifest\.webmanifest$/],
           runtimeCaching: [
             {
               urlPattern: /^\/assets\/.*/i,

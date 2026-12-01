@@ -620,6 +620,42 @@ async function startServer() {
     return `${rawProto === 'http' ? 'http' : 'https'}://${rawHost}`;
   };
 
+  app.get('/matchculator-manifest.webmanifest', (_req, res) => {
+    res.type('application/manifest+json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.json({
+      id: '/?page=inner_tab_matchculator',
+      name: 'ম্যাচকুলেটর - শাহানী রাজীব',
+      short_name: 'ম্যাচকুলেটর',
+      description: 'দিয়াশলাই কাঠির ডিজিটে তৈরি ম্যাচকুলেটর। আইডিয়া ও ক্রিয়েটর: শাহানী রাজীব।',
+      theme_color: '#171110',
+      background_color: '#100D0D',
+      display: 'standalone',
+      start_url: '/?page=inner_tab_matchculator',
+      scope: '/',
+      icons: [
+        {
+          src: '/pwa-192x192.png',
+          sizes: '192x192',
+          type: 'image/png',
+          purpose: 'any'
+        },
+        {
+          src: '/pwa-512x512.png',
+          sizes: '512x512',
+          type: 'image/png',
+          purpose: 'any'
+        },
+        {
+          src: '/pwa-maskable-512x512.png',
+          sizes: '512x512',
+          type: 'image/png',
+          purpose: 'maskable'
+        }
+      ]
+    });
+  });
+
   app.get('/robots.txt', (req, res) => {
     const origin = getRequestOrigin(req);
     const sitemapLine = origin ? `${origin}/sitemap.xml` : '/sitemap.xml';

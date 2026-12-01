@@ -42,6 +42,7 @@ const TasPredictionView = React.lazy(() => import('./components/TasPredictionVie
 const PinCardView = React.lazy(() => import('./components/PinCardView'));
 const TaserGhoriView = React.lazy(() => import('./components/TaserGhoriView'));
 const IskaponerTekkaView = React.lazy(() => import('./components/IskaponerTekkaView'));
+const MatchculatorView = React.lazy(() => import('./components/MatchculatorView'));
 const BlogView = React.lazy(() => import('./components/BlogView'));
 import { useOnlineStatus, usePWAInstall } from './hooks/usePWAInstall';
 import {
@@ -469,13 +470,15 @@ const DEFAULT_SITE_CONTENT = {
     'art-tab': "",
     'education-tab': "",
     'award-tab': "",
-    'inner_tab_matchbox': ""
+    'inner_tab_matchbox': "",
+    'inner_tab_matchculator': ""
   },
   subpageInfo: {
     'raj-magic-show': { title: "রাজ ম্যাজিক শো", category: "কন্টাক্ট ফর ম্যাজিক শো", desc: "হাতসাফাই, ক্লোজ-আপ ইল্যুশন, কার্ড ট্রিকস এবং ম্যাজিকের বিজ্ঞানসম্মত কৌশল।" },
     'rubiks-cube': { title: "রুবিক্স কিউব", category: "পাজল ও লজিক", desc: "হাজারেরও বেশি রুবিক্স কিউবের সংগ্রহশালা, অ্যালগরিদম সমাধান এবং গাণিতিক প্যাটার্ন।" },
     'match-box': { title: "ম্যাচবক্স সংগ্রহ", category: "সংগ্রহ ও শখ", desc: "পাঁচ শতাধিক ভিন্টেজ, অ্যান্টিক এবং আধুনিক দিয়াশলাই বাক্সের দুর্লভ সংগ্রহ।" },
     'inner_tab_matchbox': { title: "ম্যাচবক্স", category: "সংগ্রহ ও শখ", desc: "ভিন্টেজ, অ্যান্টিক ও দুর্লভ ম্যাচবক্সের সংগ্রহ।" },
+    'inner_tab_matchculator': { title: "ম্যাচকুলেটর", category: "সংগ্রহ ও শখ", desc: "দিয়াশলাই কাঠির ডিজিট ও সিম্বলে তৈরি অ্যান্ড্রয়েড স্টাইলের ম্যাচকুলেটর।" },
     'chess': { title: "দাবা খেলা", category: "নিশিপাওয়া রাত", desc: "সিসিলিয়ান ডিফেন্স, চেক-মেট ট্যাকটিক্স এবং নিশিপাওয়া রাতের দাবা ভাবনা।" },
     'books': { title: "বই ও প্রকাশনা", category: "সাহিত্য", desc: "প্রকাশিত মৌলিক বই, প্রবন্ধ ও জাতীয় দৈনিক ও ম্যাগাজিনের লেখালেখি।" },
     'ms-excel': { title: "এমএস এক্সেল", category: "প্রফেশনাল স্কিলস", desc: "প্রজেক্ট ম্যানেজারদের জন্য এক্সেল শর্টকাট, অটোমেশন এবং ডেটা অ্যানালাইসিস।" },
@@ -573,6 +576,13 @@ const DEFAULT_SITE_CONTENT = {
         id: 'inner_tab_matchbox',
         label: 'ম্যাচবক্স',
         iconUrl: '/assets/aistudio/matchbox_logo_b26099e1.png'
+      }
+    ],
+    'inner_tab_matchbox': [
+      {
+        id: 'inner_tab_matchculator',
+        label: 'ম্যাচকুলেটর',
+        iconUrl: '/assets/aistudio/____________Logo_01582692.png'
       }
     ]
   } as Record<string, { id: string; label: string; iconUrl: string }[]>,
@@ -691,13 +701,31 @@ function mergeSiteContent(parsed: any) {
   }
   if (!Array.isArray(savedPageInnerTabs['match-box'])) {
     savedPageInnerTabs['match-box'] = [...DEFAULT_SITE_CONTENT.pageInnerTabs['match-box']];
+  } else {
+    savedPageInnerTabs['match-box'] = savedPageInnerTabs['match-box'].filter(
+      (t: any) => t?.id !== 'inner_tab_matchculator'
+    );
+    if (
+      !deletedSystemIds.includes('sys_inner_inner_tab_matchbox') &&
+      !savedPageInnerTabs['match-box'].some((t: any) => t.id === 'inner_tab_matchbox')
+    ) {
+      savedPageInnerTabs['match-box'] = [
+        ...savedPageInnerTabs['match-box'],
+        DEFAULT_SITE_CONTENT.pageInnerTabs['match-box'][0]
+      ];
+    }
+  }
+  if (!Array.isArray(savedPageInnerTabs['inner_tab_matchbox'])) {
+    savedPageInnerTabs['inner_tab_matchbox'] = deletedSystemIds.includes('sys_inner_inner_tab_matchculator')
+      ? []
+      : [...DEFAULT_SITE_CONTENT.pageInnerTabs['inner_tab_matchbox']];
   } else if (
-    !deletedSystemIds.includes('sys_inner_inner_tab_matchbox') &&
-    !savedPageInnerTabs['match-box'].some((t: any) => t.id === 'inner_tab_matchbox')
+    !deletedSystemIds.includes('sys_inner_inner_tab_matchculator') &&
+    !savedPageInnerTabs['inner_tab_matchbox'].some((t: any) => t.id === 'inner_tab_matchculator')
   ) {
-    savedPageInnerTabs['match-box'] = [
-      ...savedPageInnerTabs['match-box'],
-      ...DEFAULT_SITE_CONTENT.pageInnerTabs['match-box']
+    savedPageInnerTabs['inner_tab_matchbox'] = [
+      ...savedPageInnerTabs['inner_tab_matchbox'],
+      DEFAULT_SITE_CONTENT.pageInnerTabs['inner_tab_matchbox'][0]
     ];
   }
 
@@ -805,6 +833,7 @@ const DEFAULT_SUBPAGES_CONTENT: Record<string, SubPageItem[]> = {
   "rubiks-cube": [],
   "match-box": [],
   "inner_tab_matchbox": [],
+  "inner_tab_matchculator": [],
   "chess": [],
   "books": [
     { id: 'book_1', title: "মেঘমালতী - ১", desc: "বিশেষ রহস্য ও অনুভূতির উপন্যাস।", price: "৩৫০ টাকা", pdfUrl: "" }
@@ -984,7 +1013,13 @@ function AppContent() {
     if (pageId === subClone.targetTabId) return true;
     if (Array.isArray(subClone.allowedPageIds) && subClone.allowedPageIds.includes(pageId)) return true;
     if (subClone.targetTabId === 'books' && pageId.startsWith('book_')) return true;
-    if (innerTabParentLookupRef.current[pageId] === subClone.targetTabId) return true;
+    let curParent = innerTabParentLookupRef.current[pageId];
+    let guard = 0;
+    while (curParent && guard < 6) {
+      if (curParent === subClone.targetTabId) return true;
+      curParent = innerTabParentLookupRef.current[curParent];
+      guard += 1;
+    }
     return false;
   };
 
@@ -2539,9 +2574,24 @@ function AppContent() {
       const subCloneId = `scl_${Date.now().toString(36)}`;
       const targetTabMeta = getTabMetaForPage(targetTabId);
       const targetTabLabel = targetTabMeta?.label || subpageInfoMap[targetTabId]?.title || targetTabId;
-      const innerTabIds = Array.isArray(siteContent.pageInnerTabs?.[targetTabId])
-        ? siteContent.pageInnerTabs[targetTabId].map((t: any) => t?.id).filter(Boolean)
-        : [];
+      const collectInnerTabIds = (rootId: string): string[] => {
+        const result: string[] = [];
+        const queue = [rootId];
+        const visited = new Set<string>([rootId]);
+        while (queue.length > 0) {
+          const curId = queue.shift()!;
+          const children = Array.isArray(siteContent.pageInnerTabs?.[curId]) ? siteContent.pageInnerTabs[curId] : [];
+          children.forEach((t: any) => {
+            if (t?.id && !visited.has(t.id)) {
+              visited.add(t.id);
+              result.push(t.id);
+              queue.push(t.id);
+            }
+          });
+        }
+        return result;
+      };
+      const innerTabIds = collectInnerTabIds(targetTabId);
       const extraMagicIds =
         targetTabId === 'raj-magic-show'
           ? ['tas-vanish', 'tas-prediction', 'pin-card', 'taser-ghori', 'iskaponer-tekka']
@@ -2977,18 +3027,33 @@ function AppContent() {
     if (targetId === 'match-box') {
       return { label: 'সংগ্রহ', iconUrl: '/assets/aistudio/Collection_Logo_1603a52d.png' };
     }
+    for (const tabs of Object.values(siteContent.pageInnerTabs || {})) {
+      if (Array.isArray(tabs)) {
+        const fromInner = tabs.find((t: any) => t?.id === targetId);
+        if (fromInner) {
+          return { label: fromInner.label || targetId, iconUrl: normalizeImageUrl(fromInner.iconUrl) };
+        }
+      }
+    }
     const fallbackTitle = subpageInfoMap[targetId]?.title || allSubPages.find((p) => p.id === targetId)?.title || 'পেজ';
     return { label: fallbackTitle, iconUrl: '' };
   };
 
   const renderSubpageTopBar = (pageId: string, extraNode?: React.ReactNode, compactMode: boolean = false) => {
     const parentId = innerTabParentLookup[pageId] || null;
-    const tabsSourcePageId = parentId || pageId;
-    const innerTabs: { id: string; label: string; iconUrl: string }[] = Array.isArray(
-      siteContent.pageInnerTabs?.[tabsSourcePageId]
-    )
-      ? siteContent.pageInnerTabs[tabsSourcePageId]
+    const parentInnerTabs: { id: string; label: string; iconUrl: string }[] = parentId && Array.isArray(siteContent.pageInnerTabs?.[parentId])
+      ? siteContent.pageInnerTabs[parentId]
       : [];
+    const ownInnerTabs: { id: string; label: string; iconUrl: string }[] = Array.isArray(siteContent.pageInnerTabs?.[pageId])
+      ? siteContent.pageInnerTabs[pageId]
+      : [];
+    const innerTabsMap = new Map<string, { id: string; label: string; iconUrl: string }>();
+    [...parentInnerTabs, ...ownInnerTabs].forEach((tab) => {
+      if (tab?.id && !innerTabsMap.has(tab.id)) {
+        innerTabsMap.set(tab.id, tab);
+      }
+    });
+    const innerTabs = Array.from(innerTabsMap.values());
     const homeMeta = getTabMetaForPage('home');
     const parentMeta = parentId ? getTabMetaForPage(parentId) : null;
 
@@ -3062,6 +3127,14 @@ function AppContent() {
         ? Math.min(160, Math.max(0, frame.topOverlap))
         : 0;
     const shouldRenderBannerSlot = hasBanner || alwaysShowBannerSlot;
+
+    if (pageId === 'inner_tab_matchculator') {
+      return (
+        <div className="relative">
+          <div className="relative z-20">{topBarNode}</div>
+        </div>
+      );
+    }
 
     return (
       <div className="relative">
@@ -5186,24 +5259,26 @@ function AppContent() {
                       {activeMenuFlyout === 'add' && (
                         <div className="absolute right-full top-0 pr-1.5 z-50">
                           <div className="w-44 sm:w-56 max-h-[75vh] overflow-y-auto bg-[#121225] border border-purple-500/50 rounded-2xl shadow-[0_10px_30px_rgba(0,0,0,0.9)] py-2 space-y-0.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setMenuOpen(false);
-                                setActiveMenuFlyout(null);
-                                openImageEditorModal(
-                                  `banner_${currentPage}`,
-                                  pageBannersMap[currentPage] || '',
-                                  'ব্যানার ইমেজ যোগ / পরিবর্তন (ড্রাইভ লিংক)',
-                                  true
-                                );
-                              }}
-                              className="w-full text-left px-3.5 py-2 text-xs text-amber-200 hover:bg-purple-900/40 flex items-center gap-2"
-                            >
-                              <ImageIcon size={14} className="text-amber-400 shrink-0" />
-                              <span className="flex-1 truncate">ব্যানার ইমেজ</span>
-                              <span className="w-4 h-4 rounded-full bg-purple-800/70 border border-amber-400/50 text-amber-300 inline-flex items-center justify-center shrink-0"><Plus size={10} strokeWidth={2.75} /></span>
-                            </button>
+                            {currentPage !== 'inner_tab_matchculator' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setMenuOpen(false);
+                                  setActiveMenuFlyout(null);
+                                  openImageEditorModal(
+                                    `banner_${currentPage}`,
+                                    pageBannersMap[currentPage] || '',
+                                    'ব্যানার ইমেজ যোগ / পরিবর্তন (ড্রাইভ লিংক)',
+                                    true
+                                  );
+                                }}
+                                className="w-full text-left px-3.5 py-2 text-xs text-amber-200 hover:bg-purple-900/40 flex items-center gap-2"
+                              >
+                                <ImageIcon size={14} className="text-amber-400 shrink-0" />
+                                <span className="flex-1 truncate">ব্যানার ইমেজ</span>
+                                <span className="w-4 h-4 rounded-full bg-purple-800/70 border border-amber-400/50 text-amber-300 inline-flex items-center justify-center shrink-0"><Plus size={10} strokeWidth={2.75} /></span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => {
@@ -11528,27 +11603,30 @@ function AppContent() {
             const isCustomOrTrainer = currentPage === 'trainer-tab' || currentPage.startsWith('custom_tab_') || isInnerTab;
             const isCustomSubPage = currentPage.startsWith('custom_page_');
             const subBuiltIn =
-              isCustomOrTrainer
-                ? []
-                : isCustomSubPage || currentPage === 'education-tab' || currentPage === 'award-tab'
-                  ? ['subpageHeader']
-                  : currentPage === 'books'
-                    ? ['booksReader', 'booksShowcase']
-                    : currentPage === 'ms-excel'
-                      ? ['videoSlider', 'subpageHeader']
-                      : currentPage === 'rubiks-cube'
-                        ? ['imageSlider']
-                        : currentPage === 'match-box'
-                          ? []
-                          : currentPage === 'chess'
+              currentPage === 'inner_tab_matchculator'
+                ? ['matchculator']
+                : isCustomOrTrainer
+                  ? []
+                  : isCustomSubPage || currentPage === 'education-tab' || currentPage === 'award-tab'
+                    ? ['subpageHeader']
+                    : currentPage === 'books'
+                      ? ['booksReader', 'booksShowcase']
+                      : currentPage === 'ms-excel'
+                        ? ['videoSlider', 'subpageHeader']
+                        : currentPage === 'rubiks-cube'
+                          ? ['imageSlider']
+                          : currentPage === 'match-box'
                             ? []
-                            : currentPage === 'raj-magic-show'
-                              ? ['magicBookBox', 'subpageHeader']
-                              : ['subpageHeader', 'videosSection'];
+                            : currentPage === 'chess'
+                              ? []
+                              : currentPage === 'raj-magic-show'
+                                ? ['magicBookBox', 'subpageHeader']
+                                : ['subpageHeader', 'videosSection'];
 
             const subOrder = getOrderedSectionKeys(currentPage, subBuiltIn);
             const subCustom = getPageCustomBlocks(currentPage);
             const subLabels: Record<string, string> = {
+              matchculator: 'ম্যাচকুলেটর',
               booksReader: 'কবিতা ও বই পাঠক',
               booksShowcase: 'শাহানী রাজীবের বই',
               videoSlider: 'এক্সেল ভিডিও স্লাইডার',
@@ -11559,6 +11637,9 @@ function AppContent() {
             };
 
             const renderSubSection = (key: string) => {
+              if (key === 'matchculator') {
+                return <MatchculatorView />;
+              }
               if (key === 'magicBookBox') {
                 const magicWhatsappHref = `https://wa.me/8801923866283?text=${encodeURIComponent(
                   magicMessageText.trim() || DEFAULT_MAGIC_MESSAGE
@@ -12046,7 +12127,7 @@ function AppContent() {
                   ) : (
                     renderSubpageTopBar(currentPage)
                   ),
-                  true
+                  currentPage !== 'inner_tab_matchculator'
                 )}
 
                 {renderPageSectionsList(currentPage, subBuiltIn, subOrder, subCustom, subLabels, renderSubSection)}
