@@ -1,6 +1,26 @@
-import React, { useRef, useState } from 'react';
-import { Edit2, RotateCcw } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Check,
+  Edit2,
+  Image as ImageIcon,
+  RotateCcw,
+  Save,
+  X,
+  ZoomIn,
+  ZoomOut
+} from 'lucide-react';
 import SubpageBackButton from './SubpageBackButton';
+
+export interface ClockCardImageSlot {
+  url: string;
+  offsetX: number;
+  offsetY: number;
+  zoom: number;
+}
 
 interface TaserGhoriViewProps {
   title: string;
@@ -17,6 +37,8 @@ interface TaserGhoriViewProps {
   hideHomeButton?: boolean;
   topBannerNode?: React.ReactNode;
   topBannerOverlapPx?: number;
+  savedCardImageSlots?: ClockCardImageSlot[];
+  onSaveCardImageSlots?: (slots: ClockCardImageSlot[]) => void;
 }
 
 interface ClockCardSpec {
@@ -61,6 +83,53 @@ const CLOCK_ORDER_CARDS: ClockCardSpec[] = [
 ];
 
 const BACK_CARD_IMAGE = '/assets/aistudio/bicycle-card-Back_6c13a06d.png';
+const STORAGE_KEY = 'shahani_taser_ghori_slots_v1';
+const SLOT_COUNT = 5;
+const SLOT_LABELS = ['১ম', '২য়', '৩য়', '৪র্থ', '৫ম'];
+
+const createEmptySlot = (): ClockCardImageSlot => ({
+  url: '',
+  offsetX: 0,
+  offsetY: 0,
+  zoom: 100
+});
+
+const normalizeFiveSlots = (input?: unknown): ClockCardImageSlot[] => {
+  const arr = Array.isArray(input) ? input : [];
+  return Array.from({ length: SLOT_COUNT }, (_, idx) => {
+    const raw = arr[idx] as Partial<ClockCardImageSlot> | undefined;
+    if (!raw || typeof raw !== 'object') return createEmptySlot();
+    return {
+      url: typeof raw.url === 'string' ? raw.url : '',
+      offsetX: typeof raw.offsetX === 'number' && Number.isFinite(raw.offsetX) ? Math.min(100, Math.max(-100, raw.offsetX)) : 0,
+      offsetY: typeof raw.offsetY === 'number' && Number.isFinite(raw.offsetY) ? Math.min(100, Math.max(-100, raw.offsetY)) : 0,
+      zoom: typeof raw.zoom === 'number' && Number.isFinite(raw.zoom) ? Math.min(250, Math.max(30, raw.zoom)) : 100
+    };
+  });
+};
+
+function normalizeDriveImageUrl(url: string): string {
+  const trimmed = (url || '').trim();
+  if (!trimmed) return '';
+  const fileMatch = trimmed.match(/drive\.google\.com\/file\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]+)/);
+  if (fileMatch && fileMatch[1]) {
+    return `https://lh3.googleusercontent.com/d/${fileMatch[1]}`;
+  }
+  const idMatch = trimmed.match(/(?:drive\.google\.com|drive\.usercontent\.google\.com)\/[^\s]*[?&]id=([a-zA-Z0-9_-]+)/);
+  if (idMatch && idMatch[1]) {
+    return `https://lh3.googleusercontent.com/d/${idMatch[1]}`;
+  }
+  if (trimmed.startsWith('/assets/')) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return trimmed;
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
 
 export default function TaserGhoriView({
   title,
@@ -76,15 +145,87 @@ export default function TaserGhoriView({
   onBackMagic,
   hideHomeButton = false,
   topBannerNode,
-  topBannerOverlapPx = 0
+  topBannerOverlapPx = 0,
+  savedCardImageSlots,
+  onSaveCardImageSlots
 }: TaserGhoriViewProps) {
   const [flippedHours, setFlippedHours] = useState<number[]>([]);
   const [nudgingHour, setNudgingHour] = useState<number | null>(null);
   const [flashingHour, setFlashingHour] = useState<number | null>(null);
   const [minuteAngle, setMinuteAngle] = useState<number>(0);
+
+  // Saved 5 Google Drive image slots + secret toggle active state (starts inactive until round white dot is clicked)
+  const [savedSlots, setSavedSlots] = useState<ClockCardImageSlot[]>(() => {
+    if (Array.isArray(savedCardImageSlots) && savedCardImageSlots.some((s) => s && s.url && s.url.trim() !== '')) {
+      return normalizeFiveSlots(savedCardImageSlots);
+    }
+    try {
+      const local = localStorage.getItem(STORAGE_KEY);
+      if (local) {
+        return normalizeFiveSlots(JSON.parse(local));
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return normalizeFiveSlots();
+  });
+  const [driveImageModeActive, setDriveImageModeActive] = useState<boolean>(false);
+  const [revealedImageByHour, setRevealedImageByHour] = useState<Record<number, ClockCardImageSlot>>({});
+  const revealSeqRef = useRef<number>(0);
+
+  // Picker modal state
+  const [showPickerModal, setShowPickerModal] = useState<boolean>(false);
+  const [draftSlots, setDraftSlots] = useState<ClockCardImageSlot[]>(() => normalizeFiveSlots());
+  const [activeDraftIdx, setActiveDraftIdx] = useState<number>(0);
+
+  const previewDragRef = useRef<{
+    startX: number;
+    startY: number;
+    origOffsetX: number;
+    origOffsetY: number;
+    width: number;
+    height: number;
+  } | null>(null);
+
   const lastTapRef = useRef<Record<number, number>>({});
   const nudgeTimeoutRef = useRef<number | null>(null);
   const flashTimeoutRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!Array.isArray(savedCardImageSlots) || savedCardImageSlots.length === 0) return;
+    if (showPickerModal) return;
+    const hasCloudUrls = savedCardImageSlots.some((s) => s && typeof s.url === 'string' && s.url.trim() !== '');
+    if (hasCloudUrls) {
+      setSavedSlots(normalizeFiveSlots(savedCardImageSlots));
+    }
+  }, [savedCardImageSlots, showPickerModal]);
+
+  useEffect(() => {
+    const onPointerMove = (e: PointerEvent) => {
+      const drag = previewDragRef.current;
+      if (!drag) return;
+      const dxPct = ((e.clientX - drag.startX) / Math.max(drag.width, 80)) * 100;
+      const dyPct = ((e.clientY - drag.startY) / Math.max(drag.height, 100)) * 100;
+      const nextX = Math.round(Math.min(100, Math.max(-100, drag.origOffsetX + dxPct)));
+      const nextY = Math.round(Math.min(100, Math.max(-100, drag.origOffsetY + dyPct)));
+      setDraftSlots((prev) =>
+        prev.map((slot, idx) =>
+          idx === activeDraftIdx ? { ...slot, offsetX: nextX, offsetY: nextY } : slot
+        )
+      );
+    };
+    const onPointerUp = () => {
+      previewDragRef.current = null;
+    };
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+    };
+  }, [activeDraftIdx]);
 
   const rotateMinuteHandToHour = (hour: number) => {
     const target = (hour % 12) * 30;
@@ -112,9 +253,30 @@ export default function TaserGhoriView({
         setFlashingHour(null);
       }, 450);
 
-      setFlippedHours((prev) =>
-        prev.includes(hour) ? prev.filter((h) => h !== hour) : [...prev, hour]
-      );
+      const isCurrentlyFlipped = flippedHours.includes(hour);
+      if (isCurrentlyFlipped) {
+        setFlippedHours((prev) => prev.filter((h) => h !== hour));
+        setRevealedImageByHour((prev) => {
+          if (!(hour in prev)) return prev;
+          const next = { ...prev };
+          delete next[hour];
+          return next;
+        });
+      } else {
+        setFlippedHours((prev) => [...prev, hour]);
+        if (driveImageModeActive) {
+          const validSlots = savedSlots.filter((s) => normalizeDriveImageUrl(s.url) !== '');
+          const seqIdx = revealSeqRef.current;
+          if (seqIdx < validSlots.length) {
+            const chosenSlot = validSlots[seqIdx];
+            revealSeqRef.current = seqIdx + 1;
+            setRevealedImageByHour((prev) => ({
+              ...prev,
+              [hour]: { ...chosenSlot }
+            }));
+          }
+        }
+      }
     } else {
       // Single click / tap -> Gentle nudge/wiggle
       lastTapRef.current[hour] = now;
@@ -131,10 +293,46 @@ export default function TaserGhoriView({
 
   const handleResetClock = () => {
     setFlippedHours([]);
+    setRevealedImageByHour({});
+    revealSeqRef.current = 0;
     setNudgingHour(null);
     setFlashingHour(null);
     rotateMinuteHandToHour(12);
   };
+
+  const openPickerModal = () => {
+    setDraftSlots(normalizeFiveSlots(savedSlots));
+    const firstFilledIdx = savedSlots.findIndex((s) => s.url.trim() !== '');
+    setActiveDraftIdx(firstFilledIdx >= 0 ? firstFilledIdx : 0);
+    setShowPickerModal(true);
+  };
+
+  const updateActiveDraftSlot = (patch: Partial<ClockCardImageSlot>) => {
+    setDraftSlots((prev) =>
+      prev.map((slot, idx) => (idx === activeDraftIdx ? { ...slot, ...patch } : slot))
+    );
+  };
+
+  const handleSavePickerModal = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = normalizeFiveSlots(draftSlots);
+    setSavedSlots(cleaned);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(cleaned));
+    } catch {
+      // Ignore storage errors
+    }
+    if (isAdmin && onSaveCardImageSlots) {
+      onSaveCardImageSlots(cleaned);
+    }
+    setRevealedImageByHour({});
+    revealSeqRef.current = 0;
+    setShowPickerModal(false);
+  };
+
+  const activeDraft = draftSlots[activeDraftIdx] || createEmptySlot();
+  const activePreviewUrl = normalizeDriveImageUrl(activeDraft.url);
+  const previewCardSpec = CLOCK_ORDER_CARDS[activeDraftIdx] || TOP_GRID_CARDS[11];
 
   return (
     <div className="space-y-6">
@@ -207,6 +405,17 @@ export default function TaserGhoriView({
             )}
           </div>
         </div>
+      </div>
+
+      {/* Choose A Card Button above the 12 cards grid */}
+      <div className="max-w-4xl mx-auto flex justify-center">
+        <button
+          type="button"
+          onClick={openPickerModal}
+          className="bg-gradient-to-r from-purple-600 to-amber-500 hover:brightness-110 active:scale-95 text-black font-extrabold text-xs sm:text-sm px-4 py-2 rounded-xl inline-flex items-center gap-2 shadow-[0_0_20px_rgba(245,158,11,0.35)] cursor-pointer transition-all"
+        >
+          <ImageIcon size={15} /> একটি তাস পসন্দ করুন
+        </button>
       </div>
 
       {/* Top 12 Bicycle Playing Cards Grid: 6 on Top, 6 on Bottom */}
@@ -324,7 +533,7 @@ export default function TaserGhoriView({
             </svg>
           </div>
 
-          {/* 3. Vintage Golden Center Pivot Cap */}
+          {/* 3. Vintage Golden Center Pivot Cap (Visually unchanged) */}
           <svg
             viewBox="0 0 200 200"
             aria-hidden="true"
@@ -348,6 +557,18 @@ export default function TaserGhoriView({
             <circle cx="100" cy="100" r="2" fill="#fef3c7" opacity="0.95" />
           </svg>
 
+          {/* 4. Secret Clickable Toggle Switch Over Center White Dot (No visual change to clock hands) */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setDriveImageModeActive((prev) => !prev);
+            }}
+            aria-label="কেন্দ্রীয় ডট সুইচ"
+            style={{ left: '50%', top: '50%', transform: 'translate(-50%, -50%)' }}
+            className="absolute w-[11%] h-[11%] rounded-full bg-transparent cursor-pointer z-30 touch-manipulation focus:outline-none"
+          />
+
           {/* 12 Circular Clock Cards */}
           {CLOCK_ORDER_CARDS.map((card) => {
             const angleRad = (((card.hour % 12) * 30 - 90) * Math.PI) / 180;
@@ -357,6 +578,8 @@ export default function TaserGhoriView({
             const isFlipped = flippedHours.includes(card.hour);
             const isNudging = nudgingHour === card.hour;
             const isFlashing = flashingHour === card.hour;
+            const assignedSlot = revealedImageByHour[card.hour];
+            const assignedImgUrl = assignedSlot ? normalizeDriveImageUrl(assignedSlot.url) : '';
 
             return (
               <button
@@ -389,9 +612,34 @@ export default function TaserGhoriView({
 
                     {/* Front Side (Revealed on Double Click with Flash & Flip) */}
                     <div className="absolute inset-0 [backface-visibility:hidden] [transform:rotateY(180deg)] rounded-[4px] sm:rounded-lg bg-white border border-slate-200 p-[2px] sm:p-1 shadow-[0_8px_22px_rgba(251,191,36,0.45)]">
-                      <div className="w-full h-full rounded-[3px] sm:rounded-md border border-slate-300/85 relative flex items-center justify-center text-neutral-950 font-card-characters">
+                      <div className="w-full h-full rounded-[3px] sm:rounded-md border border-slate-300/85 relative overflow-hidden flex items-center justify-center text-neutral-950 font-card-characters bg-white">
+                        {/* Background Drive Image (Exact saved position & zoom) */}
+                        {assignedImgUrl && assignedSlot && (
+                          <div
+                            aria-hidden="true"
+                            className="absolute inset-0 overflow-hidden pointer-events-none flex items-center justify-center z-0"
+                          >
+                            <img
+                              src={assignedImgUrl}
+                              alt=""
+                              draggable={false}
+                              className="w-full h-full object-contain select-none"
+                              style={{
+                                transform: `translate(${assignedSlot.offsetX}%, ${assignedSlot.offsetY}%) scale(${assignedSlot.zoom / 100})`,
+                                transformOrigin: 'center center'
+                              }}
+                            />
+                          </div>
+                        )}
+
                         {/* Top-Left Corner */}
-                        <div className="absolute top-[1px] left-[2px] sm:top-0.5 sm:left-0.5 flex flex-col items-center gap-[1px] leading-[0.88] font-card-characters">
+                        <div
+                          className={`absolute top-[1px] left-[2px] sm:top-0.5 sm:left-0.5 z-10 flex flex-col items-center gap-[1px] leading-[0.88] font-card-characters ${
+                            assignedImgUrl
+                              ? '[text-shadow:0_0_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]'
+                              : ''
+                          }`}
+                        >
                           <span className="text-[7px] min-[380px]:text-[8px] sm:text-xs leading-[0.88] font-card-characters">
                             {card.fontRank}
                           </span>
@@ -401,13 +649,25 @@ export default function TaserGhoriView({
                         </div>
 
                         {/* Center Card Text */}
-                        <div className="flex items-center justify-center gap-[1px] text-[12px] min-[380px]:text-[15px] sm:text-[22px] leading-none font-card-characters">
+                        <div
+                          className={`relative z-10 flex items-center justify-center gap-[1px] text-[12px] min-[380px]:text-[15px] sm:text-[22px] leading-none font-card-characters ${
+                            assignedImgUrl
+                              ? '[text-shadow:0_0_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]'
+                              : ''
+                          }`}
+                        >
                           <span className="font-card-characters">{card.fontRank}</span>
                           <span className="font-card-characters">{card.fontSuit}</span>
                         </div>
 
                         {/* Bottom-Right Inverted Corner */}
-                        <div className="absolute bottom-[1px] right-[2px] sm:bottom-0.5 sm:right-0.5 flex flex-col items-center gap-[1px] leading-[0.88] rotate-180 font-card-characters">
+                        <div
+                          className={`absolute bottom-[1px] right-[2px] sm:bottom-0.5 sm:right-0.5 z-10 flex flex-col items-center gap-[1px] leading-[0.88] rotate-180 font-card-characters ${
+                            assignedImgUrl
+                              ? '[text-shadow:0_0_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]'
+                              : ''
+                          }`}
+                        >
                           <span className="text-[7px] min-[380px]:text-[8px] sm:text-xs leading-[0.88] font-card-characters">
                             {card.fontRank}
                           </span>
@@ -445,6 +705,371 @@ export default function TaserGhoriView({
           </div>
         )}
       </div>
+
+      {/* Modal: একটি তাস পসন্দ করুন (5 Google Drive Links + Live Bicycle Card Preview & Position/Zoom Controls) */}
+      {showPickerModal && (
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#121225] border border-purple-500/50 rounded-2xl p-4 sm:p-6 max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-[0_0_40px_rgba(120,50,255,0.35)] space-y-4">
+            <div className="flex justify-between items-center gap-2">
+              <h3 className="text-sm sm:text-base font-bold text-amber-300 flex items-center gap-2">
+                <ImageIcon size={17} /> একটি তাস পসন্দ করুন (৫টি গুগল ড্রাইভ ইমেজ)
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowPickerModal(false)}
+                className="text-gray-400 hover:text-white p-1"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSavePickerModal} className="space-y-4">
+              {/* 5 Google Drive Image Link Inputs */}
+              <div className="space-y-2">
+                {draftSlots.map((slot, idx) => {
+                  const isActive = activeDraftIdx === idx;
+                  const resolved = normalizeDriveImageUrl(slot.url);
+                  return (
+                    <div
+                      key={idx}
+                      onClick={() => setActiveDraftIdx(idx)}
+                      className={`rounded-xl border p-2 flex items-center gap-2 transition-all cursor-pointer ${
+                        isActive
+                          ? 'bg-[#1b1b3a] border-amber-400/80 shadow-[0_0_14px_rgba(245,158,11,0.2)]'
+                          : 'bg-[#171732] border-purple-500/30 hover:border-purple-400/55'
+                      }`}
+                    >
+                      <span
+                        className={`shrink-0 text-[11px] font-extrabold px-2 py-1 rounded-lg ${
+                          isActive
+                            ? 'bg-amber-400 text-black'
+                            : 'bg-purple-900/70 text-amber-200 border border-purple-500/40'
+                        }`}
+                      >
+                        {SLOT_LABELS[idx]}
+                      </span>
+                      <input
+                        type="text"
+                        value={slot.url}
+                        onFocus={() => setActiveDraftIdx(idx)}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setActiveDraftIdx(idx);
+                          setDraftSlots((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, url: val } : item))
+                          );
+                        }}
+                        placeholder={`${SLOT_LABELS[idx]} গুগল ড্রাইভ ইমেজ লিংক দিন...`}
+                        className="flex-1 min-w-0 bg-[#101026] border border-purple-500/30 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-400"
+                      />
+                      {resolved && (
+                        <span className="shrink-0 text-emerald-400" title="ইমেজ লিংক যুক্ত হয়েছে">
+                          <Check size={14} />
+                        </span>
+                      )}
+                      {slot.url.trim() !== '' && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDraftSlots((prev) =>
+                              prev.map((item, i) => (i === idx ? createEmptySlot() : item))
+                            );
+                          }}
+                          className="shrink-0 bg-red-500/20 hover:bg-red-500/40 text-red-300 p-1 rounded-lg"
+                          title="মুছে ফেলুন"
+                        >
+                          <X size={13} />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Live Bicycle Playing Card Preview + Position & Zoom Controls */}
+              <div className="bg-[#161632] border border-amber-400/45 rounded-2xl p-3.5 sm:p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-amber-300">
+                    {SLOT_LABELS[activeDraftIdx]} তাসের ব্যাকগ্রাউন্ড প্রিভিউ (Bicycle Playing Card)
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {SLOT_LABELS.map((lbl, idx) => (
+                      <button
+                        key={lbl}
+                        type="button"
+                        onClick={() => setActiveDraftIdx(idx)}
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-all ${
+                          activeDraftIdx === idx
+                            ? 'bg-amber-400 text-black'
+                            : normalizeDriveImageUrl(draftSlots[idx]?.url || '')
+                              ? 'bg-emerald-900/50 text-emerald-200 border border-emerald-500/40'
+                              : 'bg-purple-950/60 text-purple-300 border border-purple-500/30'
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                  {/* Bicycle Playing Card Live Interactive Preview */}
+                  <div className="flex flex-col items-center gap-2">
+                    <div
+                      onPointerDown={(e) => {
+                        if (!activePreviewUrl) return;
+                        e.preventDefault();
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        previewDragRef.current = {
+                          startX: e.clientX,
+                          startY: e.clientY,
+                          origOffsetX: activeDraft.offsetX,
+                          origOffsetY: activeDraft.offsetY,
+                          width: rect.width,
+                          height: rect.height
+                        };
+                      }}
+                      title={activePreviewUrl ? 'টেনে ছবিটি উপরে-নিচে বা ডানে-বামে সরান' : ''}
+                      className={`w-36 sm:w-44 aspect-[5/7] bg-white rounded-xl border border-slate-200 p-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.65)] select-none ${
+                        activePreviewUrl ? 'cursor-move touch-none' : ''
+                      }`}
+                    >
+                      <div className="w-full h-full rounded-lg border border-slate-300/85 relative overflow-hidden flex items-center justify-center text-neutral-950 font-card-characters bg-white">
+                        {activePreviewUrl ? (
+                          <div
+                            aria-hidden="true"
+                            className="absolute inset-0 overflow-hidden pointer-events-none flex items-center justify-center z-0"
+                          >
+                            <img
+                              src={activePreviewUrl}
+                              alt="Card Background Preview"
+                              draggable={false}
+                              className="w-full h-full object-contain select-none"
+                              style={{
+                                transform: `translate(${activeDraft.offsetX}%, ${activeDraft.offsetY}%) scale(${activeDraft.zoom / 100})`,
+                                transformOrigin: 'center center'
+                              }}
+                            />
+                          </div>
+                        ) : (
+                          <div className="absolute inset-0 flex items-center justify-center p-2 text-center pointer-events-none z-0">
+                            <span className="text-[10px] font-sans font-semibold text-slate-400">
+                              উপরে ড্রাইভ লিংক দিলে এখানে ছবি দেখা যাবে
+                            </span>
+                          </div>
+                        )}
+
+                        {/* Top-Left Corner */}
+                        <div
+                          className={`absolute top-1 left-1 z-10 flex flex-col items-center gap-[1px] leading-[0.9] font-card-characters ${
+                            activePreviewUrl
+                              ? '[text-shadow:0_0_5px_rgba(255,255,255,0.98),0_0_9px_rgba(255,255,255,0.9)]'
+                              : ''
+                          }`}
+                        >
+                          <span className="text-xs sm:text-sm leading-[0.9] font-card-characters">
+                            {previewCardSpec.fontRank}
+                          </span>
+                          <span className="text-[10px] sm:text-xs leading-[0.9] font-card-characters">
+                            {previewCardSpec.fontSuit}
+                          </span>
+                        </div>
+
+                        {/* Center Card Text */}
+                        <div
+                          className={`relative z-10 flex items-center justify-center gap-[1px] text-2xl sm:text-3xl leading-none font-card-characters ${
+                            activePreviewUrl
+                              ? '[text-shadow:0_0_5px_rgba(255,255,255,0.98),0_0_9px_rgba(255,255,255,0.9)]'
+                              : ''
+                          }`}
+                        >
+                          <span className="font-card-characters">{previewCardSpec.fontRank}</span>
+                          <span className="font-card-characters">{previewCardSpec.fontSuit}</span>
+                        </div>
+
+                        {/* Bottom-Right Inverted Corner */}
+                        <div
+                          className={`absolute bottom-1 right-1 z-10 flex flex-col items-center gap-[1px] leading-[0.9] rotate-180 font-card-characters ${
+                            activePreviewUrl
+                              ? '[text-shadow:0_0_5px_rgba(255,255,255,0.98),0_0_9px_rgba(255,255,255,0.9)]'
+                              : ''
+                          }`}
+                        >
+                          <span className="text-xs sm:text-sm leading-[0.9] font-card-characters">
+                            {previewCardSpec.fontRank}
+                          </span>
+                          <span className="text-[10px] sm:text-xs leading-[0.9] font-card-characters">
+                            {previewCardSpec.fontSuit}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                    {activePreviewUrl && (
+                      <span className="text-[10px] text-purple-200/80">
+                        ছবিটি সরাসরি টেনে বা নিচের অপশন দিয়ে সাজান
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Position (Up/Down, Left/Right) & Zoom Controls */}
+                  <div className="space-y-3 text-left">
+                    {/* Directional Arrow Pad */}
+                    <div className="bg-[#111126] border border-purple-500/30 rounded-xl p-2.5 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-purple-200">সরান:</span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateActiveDraftSlot({
+                              offsetX: Math.max(-100, activeDraft.offsetX - 5)
+                            })
+                          }
+                          className="bg-purple-800/70 hover:bg-purple-700 text-white p-1.5 rounded-lg"
+                          title="বামে"
+                        >
+                          <ArrowLeft size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateActiveDraftSlot({
+                              offsetY: Math.max(-100, activeDraft.offsetY - 5)
+                            })
+                          }
+                          className="bg-purple-800/70 hover:bg-purple-700 text-white p-1.5 rounded-lg"
+                          title="উপরে"
+                        >
+                          <ArrowUp size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateActiveDraftSlot({
+                              offsetY: Math.min(100, activeDraft.offsetY + 5)
+                            })
+                          }
+                          className="bg-purple-800/70 hover:bg-purple-700 text-white p-1.5 rounded-lg"
+                          title="নিচে"
+                        >
+                          <ArrowDown size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateActiveDraftSlot({
+                              offsetX: Math.min(100, activeDraft.offsetX + 5)
+                            })
+                          }
+                          className="bg-purple-800/70 hover:bg-purple-700 text-white p-1.5 rounded-lg"
+                          title="ডানে"
+                        >
+                          <ArrowRight size={13} />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Horizontal Slider */}
+                    <div>
+                      <div className="flex justify-between text-[11px] text-amber-300 font-bold mb-1">
+                        <span>ডানে - বামে</span>
+                        <span>{activeDraft.offsetX}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={-100}
+                        max={100}
+                        value={activeDraft.offsetX}
+                        onChange={(e) => updateActiveDraftSlot({ offsetX: Number(e.target.value) })}
+                        className="w-full accent-amber-400"
+                      />
+                    </div>
+
+                    {/* Vertical Slider */}
+                    <div>
+                      <div className="flex justify-between text-[11px] text-amber-300 font-bold mb-1">
+                        <span>উপরে - নিচে</span>
+                        <span>{activeDraft.offsetY}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={-100}
+                        max={100}
+                        value={activeDraft.offsetY}
+                        onChange={(e) => updateActiveDraftSlot({ offsetY: Number(e.target.value) })}
+                        className="w-full accent-amber-400"
+                      />
+                    </div>
+
+                    {/* Zoom In / Zoom Out Controls */}
+                    <div>
+                      <div className="flex justify-between items-center text-[11px] text-amber-300 font-bold mb-1 gap-1">
+                        <span>জুম ({activeDraft.zoom}%)</span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateActiveDraftSlot({ zoom: Math.max(30, activeDraft.zoom - 10) })
+                            }
+                            className="bg-purple-800/70 hover:bg-purple-700 text-white px-2 py-0.5 rounded inline-flex items-center gap-0.5 text-[10px]"
+                            title="জুম আউট"
+                          >
+                            <ZoomOut size={11} /> আউট
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateActiveDraftSlot({ zoom: Math.min(250, activeDraft.zoom + 10) })
+                            }
+                            className="bg-purple-800/70 hover:bg-purple-700 text-white px-2 py-0.5 rounded inline-flex items-center gap-0.5 text-[10px]"
+                            title="জুম ইন"
+                          >
+                            <ZoomIn size={11} /> ইন
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateActiveDraftSlot({ offsetX: 0, offsetY: 0, zoom: 100 })
+                            }
+                            className="text-[10px] text-cyan-300 hover:underline inline-flex items-center gap-0.5 ml-1"
+                            title="সাইজ রিসেট"
+                          >
+                            <RotateCcw size={10} /> রিসেট
+                          </button>
+                        </div>
+                      </div>
+                      <input
+                        type="range"
+                        min={30}
+                        max={250}
+                        value={activeDraft.zoom}
+                        onChange={(e) => updateActiveDraftSlot({ zoom: Number(e.target.value) })}
+                        className="w-full accent-amber-400"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowPickerModal(false)}
+                  className="bg-white/5 hover:bg-white/10 text-gray-300 text-xs px-4 py-2 rounded-xl"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="submit"
+                  className="bg-gradient-to-r from-purple-600 to-amber-500 text-black font-extrabold text-xs px-5 py-2 rounded-xl inline-flex items-center gap-1.5 shadow hover:brightness-110"
+                >
+                  <Save size={13} /> সেভ করুন
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

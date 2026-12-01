@@ -603,7 +603,8 @@ const DEFAULT_SITE_CONTENT = {
     visible: true,
     imageUrl: '/assets/aistudio/Book_With_MSOB_f0f5abe2.png',
     linkUrl: 'https://magicschoolofbangladesh.com/raj'
-  }
+  },
+  taserGhoriImageSlots: [] as { url: string; offsetX: number; offsetY: number; zoom: number }[]
 };
 
 function mergeSiteContent(parsed: any) {
@@ -794,7 +795,8 @@ function mergeSiteContent(parsed: any) {
                 ? parsed.magicBookConfig.linkUrl
                 : DEFAULT_SITE_CONTENT.magicBookConfig.linkUrl
           }
-        : { ...DEFAULT_SITE_CONTENT.magicBookConfig }
+        : { ...DEFAULT_SITE_CONTENT.magicBookConfig },
+    taserGhoriImageSlots: Array.isArray(parsed.taserGhoriImageSlots) ? parsed.taserGhoriImageSlots : []
   };
 }
 
@@ -11484,6 +11486,10 @@ function AppContent() {
             onBackHome={() => handlePageChange('home')}
             onBackMagic={() => handlePageChange('raj-magic-show')}
             hideHomeButton={isSubCloneMode}
+            savedCardImageSlots={siteContent.taserGhoriImageSlots}
+            onSaveCardImageSlots={(slots) =>
+              setSiteContent((prev: any) => ({ ...prev, taserGhoriImageSlots: slots }))
+            }
             {...getSubViewBannerProps('taser-ghori')}
           />
         ) : currentPage === 'iskaponer-tekka' ? (
