@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, ExternalLink, Share2, Smartphone, X } from 'lucide-react';
+import { Check, Copy, ExternalLink, Maximize2, Minimize2, Share2, Smartphone, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
 export const MATCH_CHAR_IMAGES: Record<string, string> = {
@@ -363,10 +363,11 @@ function evaluateMathExpression(rawExpr: string): { ok: true; value: number } | 
 
 function formatResultNumber(val: number): string {
   if (!Number.isFinite(val)) return '';
-  const cleaned = Object.is(val, -0) ? 0 : Number(val.toPrecision(12));
-  if (Math.abs(cleaned) >= 1e12 || (cleaned !== 0 && Math.abs(cleaned) < 1e-9)) {
-    return cleaned.toExponential(6).replace(/\.?0+e/, 'e');
+  if (Math.abs(val) >= 1e12) {
+    return val.toExponential(4).replace(/\.?0+e/, 'e');
   }
+  const rounded = Number(val.toFixed(4));
+  const cleaned = Object.is(rounded, -0) ? 0 : rounded;
   return String(cleaned);
 }
 
@@ -376,27 +377,49 @@ interface MatchTokenSequenceProps {
   assetsReady: boolean;
   size?: 'lg' | 'md' | 'sm' | 'xs';
   dimmed?: boolean;
+  compact?: boolean;
 }
 
-function MatchTokenSequence({ text, assetMap, assetsReady, size = 'lg', dimmed = false }: MatchTokenSequenceProps) {
-  const digitHeightClass =
-    size === 'lg'
+function MatchTokenSequence({ text, assetMap, assetsReady, size = 'lg', dimmed = false, compact = false }: MatchTokenSequenceProps) {
+  const digitHeightClass = compact
+    ? size === 'lg'
+      ? 'h-[clamp(28px,5.2dvh,48px)]'
+      : size === 'md'
+        ? 'h-[clamp(22px,3.8dvh,36px)]'
+        : size === 'sm'
+          ? 'h-[clamp(18px,3dvh,26px)]'
+          : 'h-[clamp(16px,2.5dvh,22px)]'
+    : size === 'lg'
       ? 'h-12 sm:h-14'
       : size === 'md'
         ? 'h-8 sm:h-10'
         : size === 'sm'
           ? 'h-6 sm:h-7'
           : 'h-5 sm:h-6';
-  const symbolHeightClass =
-    size === 'lg'
+  const symbolHeightClass = compact
+    ? size === 'lg'
+      ? 'h-[clamp(22px,4.1dvh,38px)]'
+      : size === 'md'
+        ? 'h-[clamp(18px,3.1dvh,28px)]'
+        : size === 'sm'
+          ? 'h-[clamp(14px,2.4dvh,20px)]'
+          : 'h-[clamp(13px,2.1dvh,16px)]'
+    : size === 'lg'
       ? 'h-9 sm:h-10'
       : size === 'md'
         ? 'h-6 sm:h-7'
         : size === 'sm'
           ? 'h-4.5 sm:h-5'
           : 'h-4';
-  const dotHeightClass =
-    size === 'lg'
+  const dotHeightClass = compact
+    ? size === 'lg'
+      ? 'h-[clamp(22px,4.1dvh,38px)]'
+      : size === 'md'
+        ? 'h-[clamp(18px,3.1dvh,28px)]'
+        : size === 'sm'
+          ? 'h-[clamp(14px,2.4dvh,20px)]'
+          : 'h-[clamp(13px,2.1dvh,16px)]'
+    : size === 'lg'
       ? 'h-9 sm:h-10'
       : size === 'md'
         ? 'h-6 sm:h-7'
@@ -530,7 +553,12 @@ function DarkKeyImage({ origSrc, alt, assetMap, assetsReady, className, fallback
   );
 }
 
-export default function MatchculatorView() {
+interface MatchculatorViewProps {
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
+}
+
+export default function MatchculatorView({ isFullscreen = false, onToggleFullscreen }: MatchculatorViewProps) {
   const [expression, setExpression] = useState<string>('');
   const [historyExpr, setHistoryExpr] = useState<string>('');
   const [justEvaluated, setJustEvaluated] = useState<boolean>(false);
@@ -871,30 +899,51 @@ export default function MatchculatorView() {
           ? 'sm'
           : 'xs';
 
+  const keypadBtnHeightClass = isFullscreen ? 'h-full min-h-[32px] max-h-[58px]' : 'h-14 sm:h-15';
+  const keypadDigitClass = isFullscreen ? 'h-[clamp(22px,4.1dvh,42px)]' : 'h-11 sm:h-12';
+  const keypadOpClass = isFullscreen ? 'h-[clamp(20px,3.7dvh,38px)]' : 'h-10 sm:h-11';
+  const keypadPlusMinusClass = isFullscreen ? 'h-[clamp(14px,2.6dvh,26px)]' : 'h-6 sm:h-7';
+
   return (
-    <div className="py-2 sm:py-4 flex flex-col items-center gap-3.5">
+    <div
+      className={
+        isFullscreen
+          ? 'w-full h-full min-h-0 flex flex-col items-center justify-center gap-1.5 sm:gap-2 py-0.5'
+          : 'py-2 sm:py-4 flex flex-col items-center gap-3.5'
+      }
+    >
       {/* Dark Gunpowder & Match-Head Outer Chassis */}
       <div
-        className="w-full max-w-[404px] bg-gradient-to-b from-[#2A1C1A] via-[#1B1312] to-[#0F0B0B] rounded-[34px] p-2.5 sm:p-3 border border-[#6E2620]/80 shadow-[0_24px_60px_rgba(0,0,0,0.75),0_0_24px_rgba(153,27,27,0.2)] select-none"
+        className={
+          isFullscreen
+            ? 'w-full max-w-[404px] flex-1 min-h-0 max-h-[620px] sm:max-h-[660px] bg-gradient-to-b from-[#2A1C1A] via-[#1B1312] to-[#0F0B0B] rounded-[28px] sm:rounded-[34px] p-2 sm:p-2.5 border border-[#6E2620]/80 shadow-[0_24px_60px_rgba(0,0,0,0.75),0_0_24px_rgba(153,27,27,0.2)] select-none flex flex-col'
+            : 'w-full max-w-[404px] bg-gradient-to-b from-[#2A1C1A] via-[#1B1312] to-[#0F0B0B] rounded-[34px] p-2.5 sm:p-3 border border-[#6E2620]/80 shadow-[0_24px_60px_rgba(0,0,0,0.75),0_0_24px_rgba(153,27,27,0.2)] select-none'
+        }
         role="region"
         aria-label="ম্যাচকুলেটর ক্যালকুলেটর"
       >
         {/* Dark Charred-Wood & Gunpowder Inner Faceplate */}
-        <div className="bg-gradient-to-b from-[#231B19] via-[#1A1413] to-[#130E0E] rounded-[26px] p-3.5 sm:p-4 border border-[#47312A] shadow-[inset_0_1px_6px_rgba(255,215,150,0.06)]">
+        <div
+          className={
+            isFullscreen
+              ? 'flex-1 min-h-0 bg-gradient-to-b from-[#231B19] via-[#1A1413] to-[#130E0E] rounded-[22px] sm:rounded-[26px] p-2.5 sm:p-3.5 border border-[#47312A] shadow-[inset_0_1px_6px_rgba(255,215,150,0.06)] flex flex-col gap-1.5 sm:gap-2'
+              : 'bg-gradient-to-b from-[#231B19] via-[#1A1413] to-[#130E0E] rounded-[26px] p-3.5 sm:p-4 border border-[#47312A] shadow-[inset_0_1px_6px_rgba(255,215,150,0.06)]'
+          }
+        >
           {/* Calculator Top Display Header: Home Icon + Larger "ম্যাচকুলেটর" (no colon) + Creator Credit */}
-          <div className="flex items-center justify-between gap-2 px-1 pb-3">
-            <div className="flex items-center gap-2.5 min-w-0">
+          <div className={`flex items-center justify-between gap-2 px-1 ${isFullscreen ? 'pb-0.5 shrink-0' : 'pb-3'}`}>
+            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
               <img
                 src={ACTION_BUTTON_IMAGES.homeIcon}
                 alt="হোম"
                 draggable={false}
-                className="w-10 h-10 sm:w-11 sm:h-11 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)] shrink-0"
+                className={`${isFullscreen ? 'w-8 h-8 sm:w-10 sm:h-10' : 'w-10 h-10 sm:w-11 sm:h-11'} object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)] shrink-0`}
               />
               <div className="min-w-0 leading-snug">
-                <div className="text-xl sm:text-2xl font-black text-[#FFF3D1] tracking-wide font-['Aikya','Poppins',sans-serif] truncate">
+                <div className={`${isFullscreen ? 'text-lg sm:text-xl' : 'text-xl sm:text-2xl'} font-black text-[#FFF3D1] tracking-wide font-['Aikya','Poppins',sans-serif] truncate`}>
                   ম্যাচকুলেটর
                 </div>
-                <div className="text-[11.5px] sm:text-xs font-extrabold text-[#FCA5A5] font-['Aikya','Poppins',sans-serif] leading-tight">
+                <div className={`${isFullscreen ? 'text-[10.5px] sm:text-xs' : 'text-[11.5px] sm:text-xs'} font-extrabold text-[#FCA5A5] font-['Aikya','Poppins',sans-serif] leading-tight truncate`}>
                   আইডিয়া ও ক্রিয়েটর: শাহানী রাজীব
                 </div>
               </div>
@@ -907,10 +956,16 @@ export default function MatchculatorView() {
           </div>
 
           {/* Dark Gunpowder Bezel + Deep Dark Charcoal LCD Display */}
-          <div className="bg-gradient-to-b from-[#171211] via-[#100D0D] to-[#090707] p-1.5 rounded-[22px] border border-[#5A2520]/80 shadow-[0_8px_20px_rgba(0,0,0,0.6)]">
-            <div className="bg-gradient-to-b from-[#161211] via-[#100D0C] to-[#0A0808] rounded-[16px] px-3.5 sm:px-4 py-2.5 border border-[#322420] shadow-[inset_0_3px_10px_rgba(0,0,0,0.9)] min-h-[138px] flex flex-col justify-between">
+          <div className={`${isFullscreen ? 'shrink-0 rounded-[18px] sm:rounded-[22px] p-1 sm:p-1.5' : 'p-1.5 rounded-[22px]'} bg-gradient-to-b from-[#171211] via-[#100D0D] to-[#090707] border border-[#5A2520]/80 shadow-[0_8px_20px_rgba(0,0,0,0.6)]`}>
+            <div
+              className={
+                isFullscreen
+                  ? 'bg-gradient-to-b from-[#161211] via-[#100D0C] to-[#0A0808] rounded-[14px] sm:rounded-[16px] px-3 sm:px-4 py-1.5 sm:py-2 border border-[#322420] shadow-[inset_0_3px_10px_rgba(0,0,0,0.9)] h-[clamp(86px,15.5dvh,132px)] flex flex-col justify-between overflow-hidden'
+                  : 'bg-gradient-to-b from-[#161211] via-[#100D0C] to-[#0A0808] rounded-[16px] px-3.5 sm:px-4 py-2.5 border border-[#322420] shadow-[inset_0_3px_10px_rgba(0,0,0,0.9)] min-h-[138px] flex flex-col justify-between'
+              }
+            >
               {/* History / Previous expression row */}
-              <div className="min-h-[24px] flex items-center justify-end w-full">
+              <div className={`${isFullscreen ? 'min-h-[16px] sm:min-h-[20px]' : 'min-h-[24px]'} flex items-center justify-end w-full`}>
                 {justEvaluated && historyExpr && (
                   <div className="w-full flex items-center justify-end">
                     <MatchTokenSequence
@@ -919,13 +974,14 @@ export default function MatchculatorView() {
                       assetsReady={assetsReady}
                       size={historyExpr.length > 15 ? 'xs' : 'sm'}
                       dimmed
+                      compact={isFullscreen}
                     />
                   </div>
                 )}
               </div>
 
               {/* Primary expression / result row */}
-              <div className="min-h-[60px] flex items-center justify-end w-full py-0.5">
+              <div className={`${isFullscreen ? 'flex-1 min-h-0' : 'min-h-[60px] py-0.5'} flex items-center justify-end w-full`}>
                 <div className="w-full flex items-center justify-end">
                   <MatchTokenSequence
                     text={displayMainText}
@@ -933,12 +989,13 @@ export default function MatchculatorView() {
                     assetsReady={assetsReady}
                     size={mainDisplaySize}
                     dimmed={isPlaceholderZero}
+                    compact={isFullscreen}
                   />
                 </div>
               </div>
 
               {/* Live Preview / Error row */}
-              <div className="min-h-[30px] flex items-center justify-end w-full">
+              <div className={`${isFullscreen ? 'min-h-[20px] sm:min-h-[26px]' : 'min-h-[30px]'} flex items-center justify-end w-full`}>
                 {errorMessage ? (
                   <span className="text-xs font-black text-rose-400">{errorMessage}</span>
                 ) : livePreview !== null ? (
@@ -949,6 +1006,7 @@ export default function MatchculatorView() {
                       assetsReady={assetsReady}
                       size={livePreview.length > 14 ? 'sm' : 'md'}
                       dimmed
+                      compact={isFullscreen}
                     />
                   </div>
                 ) : null}
@@ -957,20 +1015,20 @@ export default function MatchculatorView() {
           </div>
 
           {/* Large Bracket Strip (Dark Gunpowder Ash) */}
-          <div className="grid grid-cols-2 gap-2.5 mt-3 mb-2.5">
+          <div className={`grid grid-cols-2 ${isFullscreen ? 'gap-2 shrink-0' : 'gap-2.5 mt-3 mb-2.5'}`}>
             <button
               type="button"
               onClick={handleOpenBracket}
               aria-label="প্রথম ব্রাকেট ("
               title="প্রথম ব্রাকেট ("
-              className="h-13 sm:h-14 rounded-2xl bg-gradient-to-b from-[#2A2625] to-[#1A1716] hover:from-[#342E2C] hover:to-[#211D1C] active:translate-y-[2px] border border-[#473F3B] shadow-[0_3px_0_#0A0808] active:shadow-[0_1px_0_#0A0808] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+              className={`${isFullscreen ? 'h-[clamp(34px,5.6dvh,48px)] rounded-xl sm:rounded-2xl' : 'h-13 sm:h-14 rounded-2xl'} bg-gradient-to-b from-[#2A2625] to-[#1A1716] hover:from-[#342E2C] hover:to-[#211D1C] active:translate-y-[2px] border border-[#473F3B] shadow-[0_3px_0_#0A0808] active:shadow-[0_1px_0_#0A0808] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400`}
             >
               <DarkKeyImage
                 origSrc={MATCH_CHAR_IMAGES['(']}
                 alt="("
                 assetMap={assetMap}
                 assetsReady={assetsReady}
-                className="h-11 sm:h-12 scale-125"
+                className={`${isFullscreen ? 'h-[clamp(24px,4.2dvh,42px)]' : 'h-11 sm:h-12'} scale-125`}
               />
             </button>
             <button
@@ -978,34 +1036,34 @@ export default function MatchculatorView() {
               onClick={handleCloseBracket}
               aria-label="দ্বিতীয় ব্রাকেট )"
               title="দ্বিতীয় ব্রাকেট )"
-              className="h-13 sm:h-14 rounded-2xl bg-gradient-to-b from-[#2A2625] to-[#1A1716] hover:from-[#342E2C] hover:to-[#211D1C] active:translate-y-[2px] border border-[#473F3B] shadow-[0_3px_0_#0A0808] active:shadow-[0_1px_0_#0A0808] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+              className={`${isFullscreen ? 'h-[clamp(34px,5.6dvh,48px)] rounded-xl sm:rounded-2xl' : 'h-13 sm:h-14 rounded-2xl'} bg-gradient-to-b from-[#2A2625] to-[#1A1716] hover:from-[#342E2C] hover:to-[#211D1C] active:translate-y-[2px] border border-[#473F3B] shadow-[0_3px_0_#0A0808] active:shadow-[0_1px_0_#0A0808] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400`}
             >
               <DarkKeyImage
                 origSrc={MATCH_CHAR_IMAGES[')']}
                 alt=")"
                 assetMap={assetMap}
                 assetsReady={assetsReady}
-                className="h-11 sm:h-12 scale-125"
+                className={`${isFullscreen ? 'h-[clamp(24px,4.2dvh,42px)]' : 'h-11 sm:h-12'} scale-125`}
               />
             </button>
           </div>
 
           {/* Main 4x5 All-Dark Matchstick & Gunpowder Keypad */}
-          <div className="grid grid-cols-4 gap-2.5 sm:gap-3">
+          <div className={isFullscreen ? 'flex-1 min-h-0 grid grid-cols-4 grid-rows-5 gap-1.5 sm:gap-2.5' : 'grid grid-cols-4 gap-2.5 sm:gap-3'}>
             {/* Row 1: C, %, Backspace, ÷ */}
             <button
               type="button"
               onClick={handleClear}
               aria-label="Clear (C)"
               title="সম্পূর্ণ মুছুন (C)"
-              className="h-14 sm:h-15 rounded-2xl bg-gradient-to-b from-[#451A1A] to-[#2B0F0F] hover:from-[#572020] hover:to-[#361313] active:translate-y-[2px] border border-[#7F1D1D] shadow-[0_3px_0_#140707] active:shadow-[0_1px_0_#140707] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+              className={`${keypadBtnHeightClass} rounded-xl sm:rounded-2xl bg-gradient-to-b from-[#451A1A] to-[#2B0F0F] hover:from-[#572020] hover:to-[#361313] active:translate-y-[2px] border border-[#7F1D1D] shadow-[0_3px_0_#140707] active:shadow-[0_1px_0_#140707] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400`}
             >
               <DarkKeyImage
                 origSrc={ACTION_BUTTON_IMAGES.C}
                 alt="C"
                 assetMap={assetMap}
                 assetsReady={assetsReady}
-                className="h-10 sm:h-11"
+                className={keypadOpClass}
               />
             </button>
 
@@ -1014,14 +1072,14 @@ export default function MatchculatorView() {
               onClick={handlePercent}
               aria-label="শতকরা (%)"
               title="শতকরা (%)"
-              className="h-14 sm:h-15 rounded-2xl bg-gradient-to-b from-[#2A2625] to-[#1A1716] hover:from-[#342E2C] hover:to-[#211D1C] active:translate-y-[2px] border border-[#473F3B] shadow-[0_3px_0_#0A0808] active:shadow-[0_1px_0_#0A0808] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+              className={`${keypadBtnHeightClass} rounded-xl sm:rounded-2xl bg-gradient-to-b from-[#2A2625] to-[#1A1716] hover:from-[#342E2C] hover:to-[#211D1C] active:translate-y-[2px] border border-[#473F3B] shadow-[0_3px_0_#0A0808] active:shadow-[0_1px_0_#0A0808] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400`}
             >
               <DarkKeyImage
                 origSrc={MATCH_CHAR_IMAGES['%']}
                 alt="%"
                 assetMap={assetMap}
                 assetsReady={assetsReady}
-                className="h-10 sm:h-11"
+                className={keypadOpClass}
               />
             </button>
 
@@ -1030,14 +1088,14 @@ export default function MatchculatorView() {
               onClick={handleBackspace}
               aria-label="Backspace (⌫)"
               title="শেষ অঙ্ক মুছুন"
-              className="h-14 sm:h-15 rounded-2xl bg-gradient-to-b from-[#3A271B] to-[#241810] hover:from-[#473021] hover:to-[#2E1E14] active:translate-y-[2px] border border-[#6E492F] shadow-[0_3px_0_#120B07] active:shadow-[0_1px_0_#120B07] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+              className={`${keypadBtnHeightClass} rounded-xl sm:rounded-2xl bg-gradient-to-b from-[#3A271B] to-[#241810] hover:from-[#473021] hover:to-[#2E1E14] active:translate-y-[2px] border border-[#6E492F] shadow-[0_3px_0_#120B07] active:shadow-[0_1px_0_#120B07] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400`}
             >
               <DarkKeyImage
                 origSrc={ACTION_BUTTON_IMAGES.backspace}
                 alt="⌫"
                 assetMap={assetMap}
                 assetsReady={assetsReady}
-                className="h-11 sm:h-12"
+                className={keypadDigitClass}
               />
             </button>
 
@@ -1046,14 +1104,14 @@ export default function MatchculatorView() {
               onClick={() => handleOperator('÷')}
               aria-label="ভাগ (÷)"
               title="ভাগ (÷)"
-              className="h-14 sm:h-15 rounded-2xl bg-gradient-to-b from-[#3D1B1A] to-[#251010] hover:from-[#4C2220] hover:to-[#2F1414] active:translate-y-[2px] border border-[#6E2623] shadow-[0_3px_0_#120707] active:shadow-[0_1px_0_#120707] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+              className={`${keypadBtnHeightClass} rounded-xl sm:rounded-2xl bg-gradient-to-b from-[#3D1B1A] to-[#251010] hover:from-[#4C2220] hover:to-[#2F1414] active:translate-y-[2px] border border-[#6E2623] shadow-[0_3px_0_#120707] active:shadow-[0_1px_0_#120707] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400`}
             >
               <DarkKeyImage
                 origSrc={MATCH_CHAR_IMAGES['÷']}
                 alt="÷"
                 assetMap={assetMap}
                 assetsReady={assetsReady}
-                className="h-10 sm:h-11"
+                className={keypadOpClass}
               />
             </button>
 
@@ -1064,14 +1122,14 @@ export default function MatchculatorView() {
                 type="button"
                 onClick={() => handleDigit(digit)}
                 aria-label={digit}
-                className="h-14 sm:h-15 rounded-2xl bg-gradient-to-b from-[#2F2825] to-[#1D1816] hover:from-[#3A312D] hover:to-[#241E1C] active:translate-y-[2px] border border-[#4D413B] shadow-[0_3px_0_#0A0807] active:shadow-[0_1px_0_#0A0807] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                className={`${keypadBtnHeightClass} rounded-xl sm:rounded-2xl bg-gradient-to-b from-[#2F2825] to-[#1D1816] hover:from-[#3A312D] hover:to-[#241E1C] active:translate-y-[2px] border border-[#4D413B] shadow-[0_3px_0_#0A0807] active:shadow-[0_1px_0_#0A0807] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400`}
               >
                 <DarkKeyImage
                   origSrc={MATCH_CHAR_IMAGES[digit]}
                   alt={digit}
                   assetMap={assetMap}
                   assetsReady={assetsReady}
-                  className="h-11 sm:h-12"
+                  className={keypadDigitClass}
                 />
               </button>
             ))}
@@ -1081,14 +1139,14 @@ export default function MatchculatorView() {
               onClick={() => handleOperator('×')}
               aria-label="গুণ (×)"
               title="গুণ (×)"
-              className="h-14 sm:h-15 rounded-2xl bg-gradient-to-b from-[#3D1B1A] to-[#251010] hover:from-[#4C2220] hover:to-[#2F1414] active:translate-y-[2px] border border-[#6E2623] shadow-[0_3px_0_#120707] active:shadow-[0_1px_0_#120707] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+              className={`${keypadBtnHeightClass} rounded-xl sm:rounded-2xl bg-gradient-to-b from-[#3D1B1A] to-[#251010] hover:from-[#4C2220] hover:to-[#2F1414] active:translate-y-[2px] border border-[#6E2623] shadow-[0_3px_0_#120707] active:shadow-[0_1px_0_#120707] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400`}
             >
               <DarkKeyImage
                 origSrc={MATCH_CHAR_IMAGES['×']}
                 alt="×"
                 assetMap={assetMap}
                 assetsReady={assetsReady}
-                className="h-10 sm:h-11"
+                className={keypadOpClass}
               />
             </button>
 
@@ -1099,14 +1157,14 @@ export default function MatchculatorView() {
                 type="button"
                 onClick={() => handleDigit(digit)}
                 aria-label={digit}
-                className="h-14 sm:h-15 rounded-2xl bg-gradient-to-b from-[#2F2825] to-[#1D1816] hover:from-[#3A312D] hover:to-[#241E1C] active:translate-y-[2px] border border-[#4D413B] shadow-[0_3px_0_#0A0807] active:shadow-[0_1px_0_#0A0807] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                className={`${keypadBtnHeightClass} rounded-xl sm:rounded-2xl bg-gradient-to-b from-[#2F2825] to-[#1D1816] hover:from-[#3A312D] hover:to-[#241E1C] active:translate-y-[2px] border border-[#4D413B] shadow-[0_3px_0_#0A0807] active:shadow-[0_1px_0_#0A0807] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400`}
               >
                 <DarkKeyImage
                   origSrc={MATCH_CHAR_IMAGES[digit]}
                   alt={digit}
                   assetMap={assetMap}
                   assetsReady={assetsReady}
-                  className="h-11 sm:h-12"
+                  className={keypadDigitClass}
                 />
               </button>
             ))}
@@ -1116,14 +1174,14 @@ export default function MatchculatorView() {
               onClick={() => handleOperator('-')}
               aria-label="বিয়োগ (-)"
               title="বিয়োগ (-)"
-              className="h-14 sm:h-15 rounded-2xl bg-gradient-to-b from-[#3D1B1A] to-[#251010] hover:from-[#4C2220] hover:to-[#2F1414] active:translate-y-[2px] border border-[#6E2623] shadow-[0_3px_0_#120707] active:shadow-[0_1px_0_#120707] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+              className={`${keypadBtnHeightClass} rounded-xl sm:rounded-2xl bg-gradient-to-b from-[#3D1B1A] to-[#251010] hover:from-[#4C2220] hover:to-[#2F1414] active:translate-y-[2px] border border-[#6E2623] shadow-[0_3px_0_#120707] active:shadow-[0_1px_0_#120707] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400`}
             >
               <DarkKeyImage
                 origSrc={MATCH_CHAR_IMAGES['-']}
                 alt="-"
                 assetMap={assetMap}
                 assetsReady={assetsReady}
-                className="h-10 sm:h-11"
+                className={keypadOpClass}
               />
             </button>
 
@@ -1134,14 +1192,14 @@ export default function MatchculatorView() {
                 type="button"
                 onClick={() => handleDigit(digit)}
                 aria-label={digit}
-                className="h-14 sm:h-15 rounded-2xl bg-gradient-to-b from-[#2F2825] to-[#1D1816] hover:from-[#3A312D] hover:to-[#241E1C] active:translate-y-[2px] border border-[#4D413B] shadow-[0_3px_0_#0A0807] active:shadow-[0_1px_0_#0A0807] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                className={`${keypadBtnHeightClass} rounded-xl sm:rounded-2xl bg-gradient-to-b from-[#2F2825] to-[#1D1816] hover:from-[#3A312D] hover:to-[#241E1C] active:translate-y-[2px] border border-[#4D413B] shadow-[0_3px_0_#0A0807] active:shadow-[0_1px_0_#0A0807] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400`}
               >
                 <DarkKeyImage
                   origSrc={MATCH_CHAR_IMAGES[digit]}
                   alt={digit}
                   assetMap={assetMap}
                   assetsReady={assetsReady}
-                  className="h-11 sm:h-12"
+                  className={keypadDigitClass}
                 />
               </button>
             ))}
@@ -1151,14 +1209,14 @@ export default function MatchculatorView() {
               onClick={() => handleOperator('+')}
               aria-label="যোগ (+)"
               title="যোগ (+)"
-              className="h-14 sm:h-15 rounded-2xl bg-gradient-to-b from-[#3D1B1A] to-[#251010] hover:from-[#4C2220] hover:to-[#2F1414] active:translate-y-[2px] border border-[#6E2623] shadow-[0_3px_0_#120707] active:shadow-[0_1px_0_#120707] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+              className={`${keypadBtnHeightClass} rounded-xl sm:rounded-2xl bg-gradient-to-b from-[#3D1B1A] to-[#251010] hover:from-[#4C2220] hover:to-[#2F1414] active:translate-y-[2px] border border-[#6E2623] shadow-[0_3px_0_#120707] active:shadow-[0_1px_0_#120707] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400`}
             >
               <DarkKeyImage
                 origSrc={MATCH_CHAR_IMAGES['+']}
                 alt="+"
                 assetMap={assetMap}
                 assetsReady={assetsReady}
-                className="h-10 sm:h-11"
+                className={keypadOpClass}
               />
             </button>
 
@@ -1168,7 +1226,7 @@ export default function MatchculatorView() {
               onClick={handleToggleSign}
               aria-label="Plus/Minus (+/-)"
               title="ধনাত্মক / ঋণাত্মক (+/-)"
-              className="h-14 sm:h-15 rounded-2xl bg-gradient-to-b from-[#2A2625] to-[#1A1716] hover:from-[#342E2C] hover:to-[#211D1C] active:translate-y-[2px] border border-[#473F3B] shadow-[0_3px_0_#0A0808] active:shadow-[0_1px_0_#0A0808] flex items-center justify-center px-1 transition-all duration-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+              className={`${keypadBtnHeightClass} rounded-xl sm:rounded-2xl bg-gradient-to-b from-[#2A2625] to-[#1A1716] hover:from-[#342E2C] hover:to-[#211D1C] active:translate-y-[2px] border border-[#473F3B] shadow-[0_3px_0_#0A0808] active:shadow-[0_1px_0_#0A0808] flex items-center justify-center px-1 transition-all duration-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400`}
             >
               <span className="inline-flex items-center justify-center pointer-events-none">
                 <span className="-mr-2.5">
@@ -1177,7 +1235,7 @@ export default function MatchculatorView() {
                     alt="+"
                     assetMap={assetMap}
                     assetsReady={assetsReady}
-                    className="h-6 sm:h-7"
+                    className={keypadPlusMinusClass}
                   />
                 </span>
                 <DarkKeyImage
@@ -1185,7 +1243,7 @@ export default function MatchculatorView() {
                   alt="/"
                   assetMap={assetMap}
                   assetsReady={assetsReady}
-                  className="h-6 sm:h-7"
+                  className={keypadPlusMinusClass}
                 />
                 <span className="-ml-2.5">
                   <DarkKeyImage
@@ -1193,7 +1251,7 @@ export default function MatchculatorView() {
                     alt="-"
                     assetMap={assetMap}
                     assetsReady={assetsReady}
-                    className="h-6 sm:h-7"
+                    className={keypadPlusMinusClass}
                   />
                 </span>
               </span>
@@ -1203,14 +1261,14 @@ export default function MatchculatorView() {
               type="button"
               onClick={() => handleDigit('0')}
               aria-label="0"
-              className="h-14 sm:h-15 rounded-2xl bg-gradient-to-b from-[#2F2825] to-[#1D1816] hover:from-[#3A312D] hover:to-[#241E1C] active:translate-y-[2px] border border-[#4D413B] shadow-[0_3px_0_#0A0807] active:shadow-[0_1px_0_#0A0807] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+              className={`${keypadBtnHeightClass} rounded-xl sm:rounded-2xl bg-gradient-to-b from-[#2F2825] to-[#1D1816] hover:from-[#3A312D] hover:to-[#241E1C] active:translate-y-[2px] border border-[#4D413B] shadow-[0_3px_0_#0A0807] active:shadow-[0_1px_0_#0A0807] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400`}
             >
               <DarkKeyImage
                 origSrc={MATCH_CHAR_IMAGES['0']}
                 alt="0"
                 assetMap={assetMap}
                 assetsReady={assetsReady}
-                className="h-11 sm:h-12"
+                className={keypadDigitClass}
               />
             </button>
 
@@ -1219,14 +1277,14 @@ export default function MatchculatorView() {
               onClick={handleDecimal}
               aria-label="দশমিক (.)"
               title="দশমিক (.)"
-              className="h-14 sm:h-15 rounded-2xl bg-gradient-to-b from-[#2F2825] to-[#1D1816] hover:from-[#3A312D] hover:to-[#241E1C] active:translate-y-[2px] border border-[#4D413B] shadow-[0_3px_0_#0A0807] active:shadow-[0_1px_0_#0A0807] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+              className={`${keypadBtnHeightClass} rounded-xl sm:rounded-2xl bg-gradient-to-b from-[#2F2825] to-[#1D1816] hover:from-[#3A312D] hover:to-[#241E1C] active:translate-y-[2px] border border-[#4D413B] shadow-[0_3px_0_#0A0807] active:shadow-[0_1px_0_#0A0807] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400`}
             >
               <DarkKeyImage
                 origSrc={MATCH_CHAR_IMAGES['.']}
                 alt="."
                 assetMap={assetMap}
                 assetsReady={assetsReady}
-                className="h-11 sm:h-12"
+                className={keypadDigitClass}
               />
             </button>
 
@@ -1235,33 +1293,61 @@ export default function MatchculatorView() {
               onClick={handleEquals}
               aria-label="সমান (=)"
               title="ফলাফল (=)"
-              className="h-14 sm:h-15 rounded-2xl bg-gradient-to-b from-[#422814] to-[#29170A] hover:from-[#54331A] hover:to-[#361E0D] active:translate-y-[2px] border border-[#8A4F1E] shadow-[0_3px_0_#140B04] active:shadow-[0_1px_0_#140B04] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+              className={`${keypadBtnHeightClass} rounded-xl sm:rounded-2xl bg-gradient-to-b from-[#422814] to-[#29170A] hover:from-[#54331A] hover:to-[#361E0D] active:translate-y-[2px] border border-[#8A4F1E] shadow-[0_3px_0_#140B04] active:shadow-[0_1px_0_#140B04] flex items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400`}
             >
               <DarkKeyImage
                 origSrc={MATCH_CHAR_IMAGES['=']}
                 alt="="
                 assetMap={assetMap}
                 assetsReady={assetsReady}
-                className="h-10 sm:h-11"
+                className={keypadOpClass}
               />
             </button>
           </div>
         </div>
       </div>
 
-      {/* Save Direct Phone Shortcut Button below Calculator */}
-      <div className="w-full max-w-[404px] space-y-2">
+      {/* Save Direct Phone Shortcut + Fullscreen Toggle Buttons below Calculator */}
+      <div className={`w-full max-w-[404px] shrink-0 ${isFullscreen ? 'space-y-1.5 sm:space-y-2' : 'space-y-2.5'}`}>
         <button
           type="button"
           onClick={handleInstallShortcutClick}
-          className="w-full min-h-[50px] px-4 py-3 rounded-2xl bg-gradient-to-r from-[#2A1D1B] via-[#3B211E] to-[#2A1D1B] hover:from-[#362421] hover:via-[#4A2723] hover:to-[#362421] active:scale-[0.99] border border-[#8B332B] text-[#FFF3D1] font-bold text-sm shadow-[0_8px_22px_rgba(0,0,0,0.5)] flex items-center justify-center gap-2.5 transition-all cursor-pointer touch-manipulation font-['Aikya','Poppins',sans-serif]"
+          className={`w-full ${
+            isFullscreen
+              ? 'min-h-[38px] sm:min-h-[44px] px-3 py-1.5 sm:py-2 rounded-xl sm:rounded-2xl text-xs sm:text-sm'
+              : 'min-h-[50px] px-4 py-3 rounded-2xl text-sm'
+          } bg-gradient-to-r from-[#2A1D1B] via-[#3B211E] to-[#2A1D1B] hover:from-[#362421] hover:via-[#4A2723] hover:to-[#362421] active:scale-[0.99] border border-[#8B332B] text-[#FFF3D1] font-bold shadow-[0_8px_22px_rgba(0,0,0,0.5)] flex items-center justify-center gap-2 transition-all cursor-pointer touch-manipulation font-['Aikya','Poppins',sans-serif]`}
         >
-          <Smartphone size={18} className="text-amber-300 shrink-0" />
+          <Smartphone size={isFullscreen ? 16 : 18} className="text-amber-300 shrink-0" />
           <span>আপনার ফোনে ব্যবহার করুন</span>
         </button>
 
+        {onToggleFullscreen && (
+          <button
+            type="button"
+            onClick={onToggleFullscreen}
+            className={`w-full ${
+              isFullscreen
+                ? 'min-h-[36px] sm:min-h-[42px] px-3 py-1.5 sm:py-2 rounded-xl sm:rounded-2xl text-xs sm:text-sm'
+                : 'min-h-[48px] px-4 py-2.5 rounded-2xl text-sm'
+            } bg-[#181211]/95 hover:bg-[#241A18] active:scale-[0.99] border border-[#5A342C] text-amber-200 font-bold shadow-[0_6px_18px_rgba(0,0,0,0.45)] flex items-center justify-center gap-2 transition-all cursor-pointer touch-manipulation font-['Aikya','Poppins',sans-serif]`}
+          >
+            {isFullscreen ? (
+              <>
+                <Minimize2 size={isFullscreen ? 15 : 17} className="text-amber-300 shrink-0" />
+                <span>ফুল স্ক্রিন অফ</span>
+              </>
+            ) : (
+              <>
+                <Maximize2 size={17} className="text-amber-300 shrink-0" />
+                <span>ফুল স্ক্রিন অন</span>
+              </>
+            )}
+          </button>
+        )}
+
         {shortcutSavedToast && (
-          <div className="text-center text-xs font-bold text-emerald-300 bg-emerald-950/60 border border-emerald-500/40 rounded-xl px-3 py-2">
+          <div className="text-center text-xs font-bold text-emerald-300 bg-emerald-950/60 border border-emerald-500/40 rounded-xl px-3 py-1.5">
             ম্যাচকুলেটর শর্টকাট ফোনের হোম স্ক্রিনে সেভ হয়েছে!
           </div>
         )}

@@ -870,6 +870,11 @@ function AppContent() {
   const [currentPage, setCurrentPage] = useState<string>(() => resolvePageFromLocation());
   const [isPinCardLocked, setIsPinCardLocked] = useState<boolean>(() => resolvePageFromLocation() === 'pin-card');
   const hideChromeForPinLock = currentPage === 'pin-card' && isPinCardLocked;
+  const [isMatchculatorFullscreen, setIsMatchculatorFullscreen] = useState<boolean>(
+    () => resolvePageFromLocation() === 'inner_tab_matchculator'
+  );
+  const hideChromeForMatchculator = currentPage === 'inner_tab_matchculator' && isMatchculatorFullscreen;
+  const enteredMatchculatorNativeFsRef = useRef<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [currentSlide, setCurrentSlide] = useState<number>(0);
   const [menuOpen, setMenuOpen] = useState<boolean>(false);
@@ -1130,6 +1135,10 @@ function AppContent() {
       pendingCloudFlushRef.current = false;
       cloudHasDocRef.current = true;
     } catch (error) {
+      const code = (error as { code?: string })?.code;
+      if (code === 'unavailable' || code === 'aborted') {
+        return;
+      }
       try {
         handleFirestoreError(error, OperationType.WRITE, activeCloneId ? `clone_states/${activeCloneId}` : 'site_state/main');
       } catch (err) {
@@ -2870,12 +2879,21 @@ function AppContent() {
       const next = sc && !isPageAllowedInSubClone(rawNext, sc) ? sc.targetTabId : rawNext;
       setCurrentPage(next);
       setIsPinCardLocked(next === 'pin-card');
+      setIsMatchculatorFullscreen(next === 'inner_tab_matchculator');
+    };
+    const handleFsChange = () => {
+      if (enteredMatchculatorNativeFsRef.current && !document.fullscreenElement) {
+        enteredMatchculatorNativeFsRef.current = false;
+        setIsMatchculatorFullscreen(false);
+      }
     };
     window.addEventListener('hashchange', syncFromUrl);
     window.addEventListener('popstate', syncFromUrl);
+    document.addEventListener('fullscreenchange', handleFsChange);
     return () => {
       window.removeEventListener('hashchange', syncFromUrl);
       window.removeEventListener('popstate', syncFromUrl);
+      document.removeEventListener('fullscreenchange', handleFsChange);
     };
   }, []);
 
@@ -2885,6 +2903,7 @@ function AppContent() {
       const target = activeSubClone.targetTabId;
       setCurrentPage(target);
       setIsPinCardLocked(target === 'pin-card');
+      setIsMatchculatorFullscreen(target === 'inner_tab_matchculator');
       if (typeof window !== 'undefined') {
         const nextUrl = new URL(window.location.href);
         nextUrl.searchParams.set('page', target);
@@ -2894,12 +2913,69 @@ function AppContent() {
     }
   }, [activeSubClone, currentPage]);
 
+  const toggleMatchculatorFullscreen = () => {
+    setIsMatchculatorFullscreen((prev) => {
+      const next = !prev;
+      if (next) {
+        try {
+          if (document.documentElement?.requestFullscreen && !document.fullscreenElement) {
+            void document.documentElement
+              .requestFullscreen()
+              .then(() => {
+                enteredMatchculatorNativeFsRef.current = true;
+              })
+              .catch(() => {});
+          }
+        } catch {
+          // Fallback CSS fullscreen still applies cleanly
+        }
+      } else {
+        enteredMatchculatorNativeFsRef.current = false;
+        try {
+          if (document.fullscreenElement && document.exitFullscreen) {
+            void document.exitFullscreen().catch(() => {});
+          }
+        } catch {
+          // Ignore exit errors
+        }
+      }
+      return next;
+    });
+  };
+
   const handlePageChange = (requestedPageId: string) => {
     const sc = activeSubCloneRef.current;
     const pageId = sc && !isPageAllowedInSubClone(requestedPageId, sc) ? sc.targetTabId : requestedPageId;
     window.scrollTo({ top: 0, behavior: 'smooth' });
     setCurrentPage(pageId);
     setIsPinCardLocked(pageId === 'pin-card');
+    if (pageId === 'inner_tab_matchculator') {
+      setIsMatchculatorFullscreen(true);
+      try {
+        if (document.documentElement?.requestFullscreen && !document.fullscreenElement) {
+          void document.documentElement
+            .requestFullscreen()
+            .then(() => {
+              enteredMatchculatorNativeFsRef.current = true;
+            })
+            .catch(() => {});
+        }
+      } catch {
+        // Fallback CSS fullscreen still applies cleanly
+      }
+    } else {
+      setIsMatchculatorFullscreen(false);
+      if (enteredMatchculatorNativeFsRef.current) {
+        enteredMatchculatorNativeFsRef.current = false;
+        try {
+          if (document.fullscreenElement && document.exitFullscreen) {
+            void document.exitFullscreen().catch(() => {});
+          }
+        } catch {
+          // Ignore exit errors
+        }
+      }
+    }
     if (typeof window !== 'undefined') {
       const nextUrl = new URL(window.location.href);
       if (pageId && pageId !== 'home') {
@@ -5061,7 +5137,13 @@ function AppContent() {
   };
 
   return (
-    <div className="app-root-shell min-h-screen bg-[#070711] text-[#f0f0f5] flex flex-col selection:bg-purple-600 selection:text-white relative overflow-x-hidden">
+    <div
+      className={
+        hideChromeForMatchculator
+          ? 'app-root-shell h-[100dvh] max-h-[100dvh] overflow-hidden bg-[#070711] text-[#f0f0f5] flex flex-col selection:bg-purple-600 selection:text-white relative'
+          : 'app-root-shell min-h-screen bg-[#070711] text-[#f0f0f5] flex flex-col selection:bg-purple-600 selection:text-white relative overflow-x-hidden'
+      }
+    >
       {/* MAGICAL AMBIENT GLOW EFFECTS */}
       <div className="theme-glow-1 absolute top-0 left-1/4 w-96 h-96 bg-purple-900/15 rounded-full blur-3xl pointer-events-none" />
       <div className="theme-glow-2 absolute top-1/3 right-10 w-80 h-80 bg-amber-600/10 rounded-full blur-3xl pointer-events-none" />
@@ -5074,10 +5156,17 @@ function AppContent() {
         </div>
       )}
 
-      {/* HEADER */}
+      {/* HEADER (In Matchculator fullscreen, keep only top-right 3-bar menu visible) */}
       {currentPage !== 'pin-card' && (
-      <header className="theme-header sticky top-0 z-50 bg-[#0d0d1f]/95 backdrop-blur-md border-b border-purple-500/30 px-2 sm:px-4 py-2.5 shadow-[0_4px_30px_rgba(120,50,255,0.15)]">
-        <div className="max-w-4xl mx-auto flex justify-between items-center">
+      <header
+        className={
+          hideChromeForMatchculator
+            ? 'sticky top-0 z-50 bg-transparent px-2.5 sm:px-4 pt-1.5 pb-0 shrink-0'
+            : 'theme-header sticky top-0 z-50 bg-[#0d0d1f]/95 backdrop-blur-md border-b border-purple-500/30 px-2 sm:px-4 py-2.5 shadow-[0_4px_30px_rgba(120,50,255,0.15)]'
+        }
+      >
+        <div className={`max-w-4xl mx-auto flex items-center ${hideChromeForMatchculator ? 'justify-end' : 'justify-between'}`}>
+          {!hideChromeForMatchculator && (
           <div className="flex items-center gap-2.5">
             <div
               className="flex items-center gap-2.5 cursor-pointer group"
@@ -5127,9 +5216,12 @@ function AppContent() {
               </div>
             )}
           </div>
+          )}
 
           {/* TOP RIGHT PHONE CALL, HIRE ME & 3-BAR MENU BAR */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {!hideChromeForMatchculator && (
+            <>
             <a
               href="tel:+8801923866283"
               title="কল করুন (+8801923866283)"
@@ -5151,6 +5243,8 @@ function AppContent() {
                 className="h-9 w-auto object-contain"
               />
             </button>
+            </>
+            )}
 
             <div className="relative" ref={menuContainerRef}>
               <button 
@@ -5651,11 +5745,13 @@ function AppContent() {
                             ? 'পিন কার্ড'
                             : currentPage === 'taser-ghori'
                               ? 'তাসের ঘড়ি'
-                              : currentPage === 'iskaponer-tekka'
-                                ? 'ইস্কাপনের টেক্কা'
-                                  : currentPage === 'blog'
-                                    ? 'ব্লগ'
-                                    : currentPage.startsWith('book_')
+                                : currentPage === 'iskaponer-tekka'
+                                  ? 'ইস্কাপনের টেক্কা'
+                                  : currentPage === 'inner_tab_matchculator'
+                                    ? 'ম্যাচকুলেটর'
+                                    : currentPage === 'blog'
+                                      ? 'ব্লগ'
+                                      : currentPage.startsWith('book_')
                             ? ((Array.isArray(siteContent.booksCovers) ? siteContent.booksCovers : []).find((b: any) => b.id === currentPage.slice(5))?.title || 'বই')
                             : (activePageData?.title || subpageInfoMap[currentPage]?.title || 'এই পেজ')})
                   </span>
@@ -5686,6 +5782,8 @@ function AppContent() {
         </div>
 
         {/* TOP NAVIGATION STYLED LIKE FOOTER ICONS */}
+        {!hideChromeForMatchculator && (
+        <>
         {isSubCloneMode && activeSubClone ? (
           (() => {
             const subTabMeta = getTabMetaForPage(activeSubClone.targetTabId);
@@ -5760,6 +5858,8 @@ function AppContent() {
             </button>
           )}
         </div>
+        )}
+        </>
         )}
       </header>
       )}
@@ -9957,7 +10057,15 @@ function AppContent() {
       )}
 
       {/* MAIN CONTAINER */}
-      <main className={hideChromeForPinLock ? 'w-full flex-1 z-10' : 'max-w-4xl w-full mx-auto p-4 flex-1 z-10'}>
+      <main
+        className={
+          hideChromeForPinLock
+            ? 'w-full flex-1 z-10'
+            : hideChromeForMatchculator
+              ? 'w-full flex-1 min-h-0 z-10 flex flex-col items-center justify-center px-2.5 pt-0.5 pb-2 sm:px-4 sm:py-2 overflow-hidden'
+              : 'max-w-4xl w-full mx-auto p-4 flex-1 z-10'
+        }
+      >
         <React.Suspense fallback={<div className="py-12 text-center text-xs text-purple-200/75">লোড হচ্ছে...</div>}>
         {/* SEARCH RESULTS OVERLAY IF SEARCH ACTIVE */}
         {searchQuery.trim() !== '' ? (
@@ -11638,7 +11746,12 @@ function AppContent() {
 
             const renderSubSection = (key: string) => {
               if (key === 'matchculator') {
-                return <MatchculatorView />;
+                return (
+                  <MatchculatorView
+                    isFullscreen={isMatchculatorFullscreen}
+                    onToggleFullscreen={toggleMatchculatorFullscreen}
+                  />
+                );
               }
               if (key === 'magicBookBox') {
                 const magicWhatsappHref = `https://wa.me/8801923866283?text=${encodeURIComponent(
@@ -11988,6 +12101,17 @@ function AppContent() {
               return blk ? renderCustomBlock(currentPage, blk) : null;
             };
 
+            if (hideChromeForMatchculator) {
+              return (
+                <div className="w-full flex-1 min-h-0 flex flex-col items-center justify-center">
+                  <MatchculatorView
+                    isFullscreen={isMatchculatorFullscreen}
+                    onToggleFullscreen={toggleMatchculatorFullscreen}
+                  />
+                </div>
+              );
+            }
+
             return (
               <div className="space-y-4">
                 {renderTopNavWithBanner(
@@ -12140,7 +12264,7 @@ function AppContent() {
       </main>
 
       {/* REQUIREMENT 5: COLORFUL SOCIAL MEDIA BRAND ICONS BAR AT THE BOTTOM (Midnight Magician style) */}
-      {currentPage !== 'pin-card' && (
+      {currentPage !== 'pin-card' && !hideChromeForMatchculator && (
       <>
       <nav className="theme-bottom-nav sticky bottom-0 z-50 bg-[#0d0d1f]/95 backdrop-blur-md border-t border-purple-500/30 py-2.5 px-4 flex justify-center items-center gap-3 sm:gap-6 shadow-[0_-4px_25px_rgba(120,50,255,0.15)]">
         {(siteContent.socialLinks || []).map((soc: any, idx: number) => (
