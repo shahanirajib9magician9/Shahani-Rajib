@@ -42,7 +42,7 @@ const TasPredictionView = React.lazy(() => import('./components/TasPredictionVie
 const PinCardView = React.lazy(() => import('./components/PinCardView'));
 const TaserGhoriView = React.lazy(() => import('./components/TaserGhoriView'));
 const IskaponerTekkaView = React.lazy(() => import('./components/IskaponerTekkaView'));
-const MatchculatorView = React.lazy(() => import('./components/MatchculatorView'));
+import MatchculatorView from './components/MatchculatorView';
 const BlogView = React.lazy(() => import('./components/BlogView'));
 import { useOnlineStatus, usePWAInstall } from './hooks/usePWAInstall';
 import {

@@ -1,168 +1,46 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Copy, ExternalLink, Maximize2, Minimize2, Share2, Smartphone, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { MATCHCULATOR_PREKEYED_ASSETS } from '../assets/matchculatorAssets';
 
 export const MATCH_CHAR_IMAGES: Record<string, string> = {
-  '0': '/assets/aistudio/0_68ad1fe3.png',
-  '1': '/assets/aistudio/1_cdcb5142.png',
-  '2': '/assets/aistudio/2_8cbf4d3e.png',
-  '3': '/assets/aistudio/3_20557da1.png',
-  '4': '/assets/aistudio/4_e88aceaa.png',
-  '5': '/assets/aistudio/5_eac5ccd5.png',
-  '6': '/assets/aistudio/6_9a7399b2.png',
-  '7': '/assets/aistudio/7_3a55fef5.png',
-  '8': '/assets/aistudio/8_cb0dd5dc.png',
-  '9': '/assets/aistudio/9_a700791e.png',
-  '+': '/assets/aistudio/plus_82b594cf.png',
-  '-': '/assets/aistudio/minus_57a65808.png',
-  '×': '/assets/aistudio/Multiply_ca413ad0.png',
-  '÷': '/assets/aistudio/slash_46cd3e6f.png',
-  '=': '/assets/aistudio/equals_88fa8372.png',
-  '.': '/assets/aistudio/Decimel_8192e069.png',
-  '%': '/assets/aistudio/percent_3fef4d7f.png',
-  '(': '/assets/aistudio/lbracket_ee102959.png',
-  ')': '/assets/aistudio/rbracket_c7c61931.png'
+  '0': MATCHCULATOR_PREKEYED_ASSETS['0'],
+  '1': MATCHCULATOR_PREKEYED_ASSETS['1'],
+  '2': MATCHCULATOR_PREKEYED_ASSETS['2'],
+  '3': MATCHCULATOR_PREKEYED_ASSETS['3'],
+  '4': MATCHCULATOR_PREKEYED_ASSETS['4'],
+  '5': MATCHCULATOR_PREKEYED_ASSETS['5'],
+  '6': MATCHCULATOR_PREKEYED_ASSETS['6'],
+  '7': MATCHCULATOR_PREKEYED_ASSETS['7'],
+  '8': MATCHCULATOR_PREKEYED_ASSETS['8'],
+  '9': MATCHCULATOR_PREKEYED_ASSETS['9'],
+  '+': MATCHCULATOR_PREKEYED_ASSETS['+'],
+  '-': MATCHCULATOR_PREKEYED_ASSETS['-'],
+  '×': MATCHCULATOR_PREKEYED_ASSETS['×'],
+  '÷': MATCHCULATOR_PREKEYED_ASSETS['÷'],
+  '=': MATCHCULATOR_PREKEYED_ASSETS['='],
+  '.': MATCHCULATOR_PREKEYED_ASSETS['.'],
+  '%': MATCHCULATOR_PREKEYED_ASSETS['%'],
+  '(': MATCHCULATOR_PREKEYED_ASSETS['('],
+  ')': MATCHCULATOR_PREKEYED_ASSETS[')']
 };
 
 const ACTION_BUTTON_IMAGES = {
-  C: '/assets/aistudio/C_8820d0ff.png',
-  backspace: '/assets/aistudio/Backspace_6a3f1004.png',
-  plus: '/assets/aistudio/plus_82b594cf.png',
-  slash: '/assets/aistudio/slash_46cd3e6f.png',
-  minus: '/assets/aistudio/minus_57a65808.png',
+  C: MATCHCULATOR_PREKEYED_ASSETS['C'],
+  backspace: MATCHCULATOR_PREKEYED_ASSETS['backspace'],
+  plus: MATCHCULATOR_PREKEYED_ASSETS['+'],
+  slash: MATCHCULATOR_PREKEYED_ASSETS['÷'],
+  minus: MATCHCULATOR_PREKEYED_ASSETS['-'],
   homeIcon: '/assets/aistudio/Home_Logo_deea1969.png',
   matchculatorIcon: '/assets/aistudio/____________Logo_01582692.png'
 };
 
-const ALL_MATCH_PNG_URLS = Array.from(
-  new Set([
-    ...Object.values(MATCH_CHAR_IMAGES),
-    ACTION_BUTTON_IMAGES.C,
-    ACTION_BUTTON_IMAGES.backspace,
-    ACTION_BUTTON_IMAGES.plus,
-    ACTION_BUTTON_IMAGES.slash,
-    ACTION_BUTTON_IMAGES.minus
-  ])
-);
-
-// Same-origin white-background removal cache so yellow/red matchsticks shine clearly on dark surfaces
-const transparentMatchAssetCache = new Map<string, string>();
-let allAssetsPreloaded = false;
-
-function convertWhiteBgToTransparent(src: string): Promise<string> {
-  const cached = transparentMatchAssetCache.get(src);
-  if (cached) return Promise.resolve(cached);
-
-  return new Promise((resolve) => {
-    if (typeof window === 'undefined' || typeof document === 'undefined') {
-      resolve(src);
-      return;
-    }
-    const img = new Image();
-    img.onload = () => {
-      try {
-        const w = img.naturalWidth || img.width;
-        const h = img.naturalHeight || img.height;
-        if (!w || !h) {
-          resolve(src);
-          return;
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(src);
-          return;
-        }
-        ctx.drawImage(img, 0, 0);
-        const imageData = ctx.getImageData(0, 0, w, h);
-        const d = imageData.data;
-
-        for (let i = 0; i < d.length; i += 4) {
-          const r = d[i];
-          const g = d[i + 1];
-          const b = d[i + 2];
-          const a = d[i + 3];
-          if (a === 0) continue;
-
-          const maxC = Math.max(r, g, b);
-          const minC = Math.min(r, g, b);
-          const chroma = maxC - minC;
-
-          // Matchstick wood is bright yellow (high R,G, low B => high chroma), match heads are red (high chroma),
-          // dark outlines have low maxC. Only background & anti-aliased edge halos have high minC + low chroma.
-          if (minC >= 232 && chroma <= 28) {
-            d[i + 3] = 0;
-          } else if (minC >= 190 && chroma <= 36) {
-            const fade = Math.max(0, Math.min(1, (232 - minC) / 42));
-            d[i + 3] = Math.round(a * fade);
-          } else if (maxC < 125 && chroma < 45) {
-            // Convert dark ink outlines on matchsticks into rich warm amber-charcoal highlights on dark display
-            d[i] = Math.min(255, r + 42);
-            d[i + 1] = Math.min(255, g + 28);
-            d[i + 2] = Math.min(255, b + 12);
-          }
-        }
-
-        ctx.putImageData(imageData, 0, 0);
-        const outUrl = canvas.toDataURL('image/png');
-        transparentMatchAssetCache.set(src, outUrl);
-        resolve(outUrl);
-      } catch {
-        resolve(src);
-      }
-    };
-    img.onerror = () => resolve(src);
-    img.src = src;
-  });
+if (typeof window !== 'undefined') {
+  const preloadHome = new Image();
+  preloadHome.src = ACTION_BUTTON_IMAGES.homeIcon;
 }
 
-function useTransparentMatchAssets(): { assetMap: Record<string, string>; ready: boolean } {
-  const [assetMap, setAssetMap] = useState<Record<string, string>>(() => {
-    const initial: Record<string, string> = {};
-    ALL_MATCH_PNG_URLS.forEach((u) => {
-      initial[u] = transparentMatchAssetCache.get(u) || u;
-    });
-    return initial;
-  });
-  const [ready, setReady] = useState<boolean>(() => allAssetsPreloaded);
-
-  useEffect(() => {
-    if (allAssetsPreloaded) {
-      const cached: Record<string, string> = {};
-      ALL_MATCH_PNG_URLS.forEach((u) => {
-        cached[u] = transparentMatchAssetCache.get(u) || u;
-      });
-      setAssetMap(cached);
-      setReady(true);
-      return;
-    }
-
-    let cancelled = false;
-    Promise.all(
-      ALL_MATCH_PNG_URLS.map(async (u) => {
-        const processed = await convertWhiteBgToTransparent(u);
-        return [u, processed] as const;
-      })
-    ).then((entries) => {
-      if (cancelled) return;
-      const next: Record<string, string> = {};
-      entries.forEach(([orig, processed]) => {
-        next[orig] = processed;
-      });
-      allAssetsPreloaded = true;
-      setAssetMap(next);
-      setReady(true);
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  return { assetMap, ready };
-}
+const MAX_EXPRESSION_LENGTH = 48;
 
 const BINARY_OPERATORS = new Set(['+', '-', '×', '÷']);
 
@@ -363,7 +241,7 @@ function evaluateMathExpression(rawExpr: string): { ok: true; value: number } | 
 
 function formatResultNumber(val: number): string {
   if (!Number.isFinite(val)) return '';
-  if (Math.abs(val) >= 1e12) {
+  if (Math.abs(val) >= 1e15) {
     return val.toExponential(4).replace(/\.?0+e/, 'e');
   }
   const rounded = Number(val.toFixed(4));
@@ -373,14 +251,12 @@ function formatResultNumber(val: number): string {
 
 interface MatchTokenSequenceProps {
   text: string;
-  assetMap: Record<string, string>;
-  assetsReady: boolean;
-  size?: 'lg' | 'md' | 'sm' | 'xs';
+  size?: 'lg' | 'md' | 'sm' | 'xs' | 'xxs';
   dimmed?: boolean;
   compact?: boolean;
 }
 
-function MatchTokenSequence({ text, assetMap, assetsReady, size = 'lg', dimmed = false, compact = false }: MatchTokenSequenceProps) {
+function MatchTokenSequence({ text, size = 'lg', dimmed = false, compact = false }: MatchTokenSequenceProps) {
   const digitHeightClass = compact
     ? size === 'lg'
       ? 'h-[clamp(28px,5.2dvh,48px)]'
@@ -388,14 +264,18 @@ function MatchTokenSequence({ text, assetMap, assetsReady, size = 'lg', dimmed =
         ? 'h-[clamp(22px,3.8dvh,36px)]'
         : size === 'sm'
           ? 'h-[clamp(18px,3dvh,26px)]'
-          : 'h-[clamp(16px,2.5dvh,22px)]'
+          : size === 'xs'
+            ? 'h-[clamp(16px,2.5dvh,22px)]'
+            : 'h-[clamp(14px,2.1dvh,18px)]'
     : size === 'lg'
       ? 'h-12 sm:h-14'
       : size === 'md'
         ? 'h-8 sm:h-10'
         : size === 'sm'
           ? 'h-6 sm:h-7'
-          : 'h-5 sm:h-6';
+          : size === 'xs'
+            ? 'h-5 sm:h-6'
+            : 'h-4 sm:h-5';
   const symbolHeightClass = compact
     ? size === 'lg'
       ? 'h-[clamp(22px,4.1dvh,38px)]'
@@ -403,14 +283,18 @@ function MatchTokenSequence({ text, assetMap, assetsReady, size = 'lg', dimmed =
         ? 'h-[clamp(18px,3.1dvh,28px)]'
         : size === 'sm'
           ? 'h-[clamp(14px,2.4dvh,20px)]'
-          : 'h-[clamp(13px,2.1dvh,16px)]'
+          : size === 'xs'
+            ? 'h-[clamp(13px,2.1dvh,16px)]'
+            : 'h-[clamp(11px,1.7dvh,14px)]'
     : size === 'lg'
       ? 'h-9 sm:h-10'
       : size === 'md'
         ? 'h-6 sm:h-7'
         : size === 'sm'
           ? 'h-4.5 sm:h-5'
-          : 'h-4';
+          : size === 'xs'
+            ? 'h-4'
+            : 'h-3.5';
   const dotHeightClass = compact
     ? size === 'lg'
       ? 'h-[clamp(22px,4.1dvh,38px)]'
@@ -418,14 +302,18 @@ function MatchTokenSequence({ text, assetMap, assetsReady, size = 'lg', dimmed =
         ? 'h-[clamp(18px,3.1dvh,28px)]'
         : size === 'sm'
           ? 'h-[clamp(14px,2.4dvh,20px)]'
-          : 'h-[clamp(13px,2.1dvh,16px)]'
+          : size === 'xs'
+            ? 'h-[clamp(13px,2.1dvh,16px)]'
+            : 'h-[clamp(11px,1.7dvh,14px)]'
     : size === 'lg'
       ? 'h-9 sm:h-10'
       : size === 'md'
         ? 'h-6 sm:h-7'
         : size === 'sm'
           ? 'h-4.5 sm:h-5'
-          : 'h-4';
+          : size === 'xs'
+            ? 'h-4'
+            : 'h-3.5';
   const textFallbackClass =
     size === 'lg'
       ? 'text-2xl sm:text-3xl'
@@ -436,11 +324,11 @@ function MatchTokenSequence({ text, assetMap, assetsReady, size = 'lg', dimmed =
   const chars = Array.from(text);
 
   return (
-    <span className={`inline-flex flex-wrap items-center justify-end gap-y-1 ${dimmed ? 'opacity-60' : ''}`}>
+    <span className={`inline-flex flex-wrap items-center justify-end gap-y-0.5 ${dimmed ? 'opacity-60' : ''}`}>
       {chars.map((ch, idx) => {
         const prevCh = idx > 0 ? chars[idx - 1] : '';
-        const origSrc = MATCH_CHAR_IMAGES[ch];
-        if (!origSrc || !assetsReady) {
+        const resolvedSrc = MATCH_CHAR_IMAGES[ch];
+        if (!resolvedSrc) {
           return (
             <span
               key={`${idx}-${ch}`}
@@ -451,7 +339,6 @@ function MatchTokenSequence({ text, assetMap, assetsReady, size = 'lg', dimmed =
           );
         }
 
-        const resolvedSrc = assetMap[origSrc] || origSrc;
         const isDigit = ch >= '0' && ch <= '9';
         const isDot = ch === '.';
         const isParen = ch === '(' || ch === ')';
@@ -480,6 +367,12 @@ function MatchTokenSequence({ text, assetMap, assetsReady, size = 'lg', dimmed =
               : involvesDot || involvesParen
                 ? '-ml-3 sm:-ml-3.5'
                 : '-ml-2 sm:-ml-2.5';
+          } else if (size === 'xxs') {
+            leftOverlapClass = involvesOne
+              ? '-ml-2.5'
+              : involvesDot || involvesParen
+                ? '-ml-2'
+                : '-ml-1';
           } else {
             leftOverlapClass = involvesOne
               ? '-ml-3'
@@ -519,31 +412,20 @@ function MatchTokenSequence({ text, assetMap, assetsReady, size = 'lg', dimmed =
 interface DarkKeyImageProps {
   origSrc: string;
   alt: string;
-  assetMap: Record<string, string>;
-  assetsReady: boolean;
   className: string;
-  fallbackText?: string;
 }
 
-function DarkKeyImage({ origSrc, alt, assetMap, assetsReady, className, fallbackText }: DarkKeyImageProps) {
-  if (!assetsReady) {
-    return (
-      <span className="text-lg font-black text-amber-200 pointer-events-none select-none">
-        {fallbackText || alt}
-      </span>
-    );
-  }
-  const resolved = assetMap[origSrc] || origSrc;
+function DarkKeyImage({ origSrc, alt, className }: DarkKeyImageProps) {
   return (
     <span className="relative inline-flex items-center justify-center pointer-events-none select-none">
       <img
-        src={resolved}
+        src={origSrc}
         alt={alt}
         draggable={false}
         className={`${className} w-auto object-contain brightness-[1.12] contrast-[1.28] saturate-[1.3] drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]`}
       />
       <img
-        src={resolved}
+        src={origSrc}
         alt=""
         aria-hidden="true"
         draggable={false}
@@ -567,7 +449,6 @@ export default function MatchculatorView({ isFullscreen = false, onToggleFullscr
   const [shortcutCopied, setShortcutCopied] = useState<boolean>(false);
   const [shortcutSavedToast, setShortcutSavedToast] = useState<boolean>(false);
 
-  const { assetMap, ready: assetsReady } = useTransparentMatchAssets();
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
 
   // Bind dedicated Matchculator manifest while this view is mounted so "Add to Home Screen" / PWA Install
@@ -647,7 +528,7 @@ export default function MatchculatorView({ isFullscreen = false, onToggleFullscr
       return;
     }
     setExpression((prev) => {
-      if (prev.length >= 28) return prev;
+      if (prev.length >= MAX_EXPRESSION_LENGTH) return prev;
       const match = prev.match(/(\d*\.?\d*)$/);
       const currentNum = match ? match[1] : '';
       if (currentNum === '0' && digit === '0') return prev;
@@ -665,7 +546,7 @@ export default function MatchculatorView({ isFullscreen = false, onToggleFullscr
       return;
     }
     setExpression((prev) => {
-      if (prev.length >= 28) return prev;
+      if (prev.length >= MAX_EXPRESSION_LENGTH) return prev;
       const match = prev.match(/(\d*\.?\d*)$/);
       const currentNum = match ? match[1] : '';
       if (currentNum.includes('.')) return prev;
@@ -686,7 +567,7 @@ export default function MatchculatorView({ isFullscreen = false, onToggleFullscr
       if (!prev) {
         return op === '-' ? '-' : '';
       }
-      if (prev.length >= 28) return prev;
+      if (prev.length >= MAX_EXPRESSION_LENGTH) return prev;
       const last = prev[prev.length - 1];
       if (last === '(') {
         return op === '-' ? prev + '-' : prev;
@@ -709,7 +590,7 @@ export default function MatchculatorView({ isFullscreen = false, onToggleFullscr
       setHistoryExpr('');
     }
     setExpression((prev) => {
-      if (!prev || prev.length >= 28) return prev;
+      if (!prev || prev.length >= MAX_EXPRESSION_LENGTH) return prev;
       const last = prev[prev.length - 1];
       if ((last >= '0' && last <= '9') || last === ')') {
         return prev + '%';
@@ -726,14 +607,14 @@ export default function MatchculatorView({ isFullscreen = false, onToggleFullscr
       setJustEvaluated(false);
       return;
     }
-    setExpression((prev) => (prev.length >= 28 ? prev : prev + '('));
+    setExpression((prev) => (prev.length >= MAX_EXPRESSION_LENGTH ? prev : prev + '('));
   };
 
   const handleCloseBracket = () => {
     setErrorMessage('');
     setJustEvaluated(false);
     setExpression((prev) => {
-      if (prev.length >= 28) return prev;
+      if (prev.length >= MAX_EXPRESSION_LENGTH) return prev;
       let openCount = 0;
       let closeCount = 0;
       for (const ch of prev) {
@@ -890,14 +771,16 @@ export default function MatchculatorView({ isFullscreen = false, onToggleFullscr
 
   const isPlaceholderZero = expression === '';
   const displayMainText = expression || '0';
-  const mainDisplaySize: 'lg' | 'md' | 'sm' | 'xs' =
+  const mainDisplaySize: 'lg' | 'md' | 'sm' | 'xs' | 'xxs' =
     displayMainText.length <= 9
       ? 'lg'
       : displayMainText.length <= 14
         ? 'md'
         : displayMainText.length <= 20
           ? 'sm'
-          : 'xs';
+          : displayMainText.length <= 28
+            ? 'xs'
+            : 'xxs';
 
   const keypadBtnHeightClass = isFullscreen ? 'h-full min-h-[32px] max-h-[58px]' : 'h-14 sm:h-15';
   const keypadDigitClass = isFullscreen ? 'h-[clamp(22px,4.1dvh,42px)]' : 'h-11 sm:h-12';
@@ -937,6 +820,7 @@ export default function MatchculatorView({ isFullscreen = false, onToggleFullscr
                 src={ACTION_BUTTON_IMAGES.homeIcon}
                 alt="হোম"
                 draggable={false}
+                decoding="async"
                 className={`${isFullscreen ? 'w-8 h-8 sm:w-10 sm:h-10' : 'w-10 h-10 sm:w-11 sm:h-11'} object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)] shrink-0`}
               />
               <div className="min-w-0 leading-snug">
@@ -970,9 +854,7 @@ export default function MatchculatorView({ isFullscreen = false, onToggleFullscr
                   <div className="w-full flex items-center justify-end">
                     <MatchTokenSequence
                       text={historyExpr}
-                      assetMap={assetMap}
-                      assetsReady={assetsReady}
-                      size={historyExpr.length > 15 ? 'xs' : 'sm'}
+                      size={historyExpr.length > 26 ? 'xxs' : historyExpr.length > 15 ? 'xs' : 'sm'}
                       dimmed
                       compact={isFullscreen}
                     />
@@ -981,12 +863,10 @@ export default function MatchculatorView({ isFullscreen = false, onToggleFullscr
               </div>
 
               {/* Primary expression / result row */}
-              <div className={`${isFullscreen ? 'flex-1 min-h-0' : 'min-h-[60px] py-0.5'} flex items-center justify-end w-full`}>
-                <div className="w-full flex items-center justify-end">
+              <div className={`${isFullscreen ? 'flex-1 min-h-0 overflow-y-auto' : 'min-h-[60px] py-0.5'} flex items-center justify-end w-full`}>
+                <div className="w-full flex items-center justify-end my-auto">
                   <MatchTokenSequence
                     text={displayMainText}
-                    assetMap={assetMap}
-                    assetsReady={assetsReady}
                     size={mainDisplaySize}
                     dimmed={isPlaceholderZero}
                     compact={isFullscreen}
@@ -1002,9 +882,7 @@ export default function MatchculatorView({ isFullscreen = false, onToggleFullscr
                   <div className="w-full flex items-center justify-end">
                     <MatchTokenSequence
                       text={`=${livePreview}`}
-                      assetMap={assetMap}
-                      assetsReady={assetsReady}
-                      size={livePreview.length > 14 ? 'sm' : 'md'}
+                      size={livePreview.length > 20 ? 'xs' : livePreview.length > 14 ? 'sm' : 'md'}
                       dimmed
                       compact={isFullscreen}
                     />
@@ -1026,8 +904,6 @@ export default function MatchculatorView({ isFullscreen = false, onToggleFullscr
               <DarkKeyImage
                 origSrc={MATCH_CHAR_IMAGES['(']}
                 alt="("
-                assetMap={assetMap}
-                assetsReady={assetsReady}
                 className={`${isFullscreen ? 'h-[clamp(24px,4.2dvh,42px)]' : 'h-11 sm:h-12'} scale-125`}
               />
             </button>
@@ -1041,8 +917,6 @@ export default function MatchculatorView({ isFullscreen = false, onToggleFullscr
               <DarkKeyImage
                 origSrc={MATCH_CHAR_IMAGES[')']}
                 alt=")"
-                assetMap={assetMap}
-                assetsReady={assetsReady}
                 className={`${isFullscreen ? 'h-[clamp(24px,4.2dvh,42px)]' : 'h-11 sm:h-12'} scale-125`}
               />
             </button>
@@ -1061,8 +935,6 @@ export default function MatchculatorView({ isFullscreen = false, onToggleFullscr
               <DarkKeyImage
                 origSrc={ACTION_BUTTON_IMAGES.C}
                 alt="C"
-                assetMap={assetMap}
-                assetsReady={assetsReady}
                 className={keypadOpClass}
               />
             </button>
@@ -1077,8 +949,6 @@ export default function MatchculatorView({ isFullscreen = false, onToggleFullscr
               <DarkKeyImage
                 origSrc={MATCH_CHAR_IMAGES['%']}
                 alt="%"
-                assetMap={assetMap}
-                assetsReady={assetsReady}
                 className={keypadOpClass}
               />
             </button>
@@ -1093,8 +963,6 @@ export default function MatchculatorView({ isFullscreen = false, onToggleFullscr
               <DarkKeyImage
                 origSrc={ACTION_BUTTON_IMAGES.backspace}
                 alt="⌫"
-                assetMap={assetMap}
-                assetsReady={assetsReady}
                 className={keypadDigitClass}
               />
             </button>
@@ -1109,8 +977,6 @@ export default function MatchculatorView({ isFullscreen = false, onToggleFullscr
               <DarkKeyImage
                 origSrc={MATCH_CHAR_IMAGES['÷']}
                 alt="÷"
-                assetMap={assetMap}
-                assetsReady={assetsReady}
                 className={keypadOpClass}
               />
             </button>
@@ -1127,8 +993,6 @@ export default function MatchculatorView({ isFullscreen = false, onToggleFullscr
                 <DarkKeyImage
                   origSrc={MATCH_CHAR_IMAGES[digit]}
                   alt={digit}
-                  assetMap={assetMap}
-                  assetsReady={assetsReady}
                   className={keypadDigitClass}
                 />
               </button>
@@ -1144,8 +1008,6 @@ export default function MatchculatorView({ isFullscreen = false, onToggleFullscr
               <DarkKeyImage
                 origSrc={MATCH_CHAR_IMAGES['×']}
                 alt="×"
-                assetMap={assetMap}
-                assetsReady={assetsReady}
                 className={keypadOpClass}
               />
             </button>
@@ -1162,8 +1024,6 @@ export default function MatchculatorView({ isFullscreen = false, onToggleFullscr
                 <DarkKeyImage
                   origSrc={MATCH_CHAR_IMAGES[digit]}
                   alt={digit}
-                  assetMap={assetMap}
-                  assetsReady={assetsReady}
                   className={keypadDigitClass}
                 />
               </button>
@@ -1179,8 +1039,6 @@ export default function MatchculatorView({ isFullscreen = false, onToggleFullscr
               <DarkKeyImage
                 origSrc={MATCH_CHAR_IMAGES['-']}
                 alt="-"
-                assetMap={assetMap}
-                assetsReady={assetsReady}
                 className={keypadOpClass}
               />
             </button>
@@ -1197,8 +1055,6 @@ export default function MatchculatorView({ isFullscreen = false, onToggleFullscr
                 <DarkKeyImage
                   origSrc={MATCH_CHAR_IMAGES[digit]}
                   alt={digit}
-                  assetMap={assetMap}
-                  assetsReady={assetsReady}
                   className={keypadDigitClass}
                 />
               </button>
@@ -1214,8 +1070,6 @@ export default function MatchculatorView({ isFullscreen = false, onToggleFullscr
               <DarkKeyImage
                 origSrc={MATCH_CHAR_IMAGES['+']}
                 alt="+"
-                assetMap={assetMap}
-                assetsReady={assetsReady}
                 className={keypadOpClass}
               />
             </button>
@@ -1233,24 +1087,18 @@ export default function MatchculatorView({ isFullscreen = false, onToggleFullscr
                   <DarkKeyImage
                     origSrc={ACTION_BUTTON_IMAGES.plus}
                     alt="+"
-                    assetMap={assetMap}
-                    assetsReady={assetsReady}
                     className={keypadPlusMinusClass}
                   />
                 </span>
                 <DarkKeyImage
                   origSrc={ACTION_BUTTON_IMAGES.slash}
                   alt="/"
-                  assetMap={assetMap}
-                  assetsReady={assetsReady}
                   className={keypadPlusMinusClass}
                 />
                 <span className="-ml-2.5">
                   <DarkKeyImage
                     origSrc={ACTION_BUTTON_IMAGES.minus}
                     alt="-"
-                    assetMap={assetMap}
-                    assetsReady={assetsReady}
                     className={keypadPlusMinusClass}
                   />
                 </span>
@@ -1266,8 +1114,6 @@ export default function MatchculatorView({ isFullscreen = false, onToggleFullscr
               <DarkKeyImage
                 origSrc={MATCH_CHAR_IMAGES['0']}
                 alt="0"
-                assetMap={assetMap}
-                assetsReady={assetsReady}
                 className={keypadDigitClass}
               />
             </button>
@@ -1282,8 +1128,6 @@ export default function MatchculatorView({ isFullscreen = false, onToggleFullscr
               <DarkKeyImage
                 origSrc={MATCH_CHAR_IMAGES['.']}
                 alt="."
-                assetMap={assetMap}
-                assetsReady={assetsReady}
                 className={keypadDigitClass}
               />
             </button>
@@ -1298,8 +1142,6 @@ export default function MatchculatorView({ isFullscreen = false, onToggleFullscr
               <DarkKeyImage
                 origSrc={MATCH_CHAR_IMAGES['=']}
                 alt="="
-                assetMap={assetMap}
-                assetsReady={assetsReady}
                 className={keypadOpClass}
               />
             </button>
