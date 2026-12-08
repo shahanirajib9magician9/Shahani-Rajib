@@ -1,4 +1,5 @@
 import express from 'express';
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -213,7 +214,7 @@ async function fetchRemoteBinary(targetUrl: string, allowConfirmFollow = true): 
 async function decodeBufferToHtml(
   buffer: Buffer,
   contentType: string,
-  contentDisposition: string,
+  _contentDisposition: string,
   isGoogleSource: boolean,
   finalUrl: string
 ): Promise<{ html: string; sourceType: 'docx' | 'html' | 'web' }> {
@@ -243,7 +244,17 @@ async function decodeBufferToHtml(
 async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
-  const port = Number(process.env.PORT) || 3000;
+  const portArgIndex = process.argv.indexOf('--port');
+  const cliPort = portArgIndex !== -1 ? Number(process.argv[portArgIndex + 1]) : 0;
+  const port = cliPort || Number(process.env.PORT) || 3000;
+
+  app.get('/healthz', (_req, res) => {
+    res.status(200).type('text/plain').send('ok');
+  });
+
+  app.get('/api/health', (_req, res) => {
+    res.status(200).json({ status: 'ok' });
+  });
 
   app.get('/api/fetch-html', async (req, res) => {
     const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
@@ -690,7 +701,18 @@ async function startServer() {
     res.send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urlsXml}\n</urlset>\n`);
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  const distDir = path.resolve(__dirname, 'dist');
+  const hasBuiltDist = fs.existsSync(path.join(distDir, 'index.html'));
+  const isDevCli =
+    process.env.NODE_ENV === 'development' ||
+    process.env.npm_lifecycle_event === 'dev' ||
+    process.argv.includes('--port') ||
+    (process.env.K_SERVICE || '').startsWith('ais-dev-');
+  const isProductionMode =
+    process.env.NODE_ENV === 'production' ||
+    (!isDevCli && hasBuiltDist);
+
+  if (!isProductionMode) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
@@ -702,7 +724,6 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(__dirname, 'dist');
     app.use(
       express.static(distDir, {
         etag: true,
@@ -724,13 +745,27 @@ async function startServer() {
         return;
       }
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-      res.sendFile(path.join(distDir, 'index.html'));
+      res.sendFile(path.join(distDir, 'index.html'), (err) => {
+        if (err && !res.headersSent) {
+          res.status(404).send('Not Found');
+        }
+      });
     });
   }
+
+  app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    console.error('Unhandled server error:', err);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Internal Server Error' });
+    }
+  });
 
   httpServer.listen(port, '0.0.0.0', () => {
     console.log(`Server listening on http://0.0.0.0:${port}`);
   });
 }
 
-startServer();
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

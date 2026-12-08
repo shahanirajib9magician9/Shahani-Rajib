@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { BookOpen, ChevronDown, ChevronLeft, ChevronRight, Search, Copy, Check, X } from 'lucide-react';
+import { BookOpen, ChevronDown, ChevronLeft, ChevronRight, List, Copy, Check, X } from 'lucide-react';
 import { BOOKS_SHEET_DATA, BookEntry } from '../data/booksSheetData';
 
 const toBanglaDigits = (num: number): string => {
@@ -11,20 +11,12 @@ export default function BooksSheetReader() {
   const [selectedBookId, setSelectedBookId] = useState<string>(BOOKS_SHEET_DATA[0]?.id || '');
   const [selectedRow, setSelectedRow] = useState<number | null>(null);
   const [isDropdownOpen, setIsDropdownOpen] = useState<boolean>(false);
-  const [filterText, setFilterText] = useState<string>('');
   const [copied, setCopied] = useState<boolean>(false);
 
   const dropdownRef = useRef<HTMLDivElement>(null);
-  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const activeBook = BOOKS_SHEET_DATA.find((b) => b.id === selectedBookId) || BOOKS_SHEET_DATA[0];
   const activeItems: BookEntry[] = activeBook?.items || [];
-
-  const filteredItems = filterText.trim()
-    ? activeItems.filter((item) =>
-        item.title.toLowerCase().includes(filterText.trim().toLowerCase())
-      )
-    : activeItems;
 
   const selectedEntry = selectedRow !== null
     ? activeItems.find((item) => item.row === selectedRow) || null
@@ -47,13 +39,11 @@ export default function BooksSheetReader() {
   const handleBookChange = (newBookId: string) => {
     setSelectedBookId(newBookId);
     setSelectedRow(null);
-    setFilterText('');
     setIsDropdownOpen(false);
   };
 
   const handleSelectEntry = (entry: BookEntry) => {
     setSelectedRow(entry.row);
-    setFilterText('');
     setIsDropdownOpen(false);
   };
 
@@ -95,19 +85,16 @@ export default function BooksSheetReader() {
           </div>
         </div>
 
-        {/* BOX 2: DEPENDENT SEARCHABLE DROPDOWN (Shows all titles automatically without needing to type) */}
+        {/* BOX 2: DEPENDENT POEM DROPDOWN (Direct list without typing box) */}
         <div className="space-y-1.5" ref={dropdownRef}>
           <label className="text-xs sm:text-sm font-bold text-amber-300 flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5">
-              <Search size={15} /> কবিতা নির্বাচন করুন ({toBanglaDigits(activeItems.length)}টি)
+              <List size={15} /> কবিতা নির্বাচন করুন ({toBanglaDigits(activeItems.length)}টি)
             </span>
             {selectedEntry && (
               <button
                 type="button"
-                onClick={() => {
-                  setSelectedRow(null);
-                  setFilterText('');
-                }}
+                onClick={() => setSelectedRow(null)}
                 className="text-[11px] text-purple-300 hover:text-amber-300 inline-flex items-center gap-1"
               >
                 <X size={12} /> মুছুন
@@ -118,15 +105,7 @@ export default function BooksSheetReader() {
           <div className="relative">
             <button
               type="button"
-              onClick={() => {
-                setIsDropdownOpen((prev) => {
-                  const next = !prev;
-                  if (next) {
-                    setTimeout(() => searchInputRef.current?.focus(), 50);
-                  }
-                  return next;
-                });
-              }}
+              onClick={() => setIsDropdownOpen((prev) => !prev)}
               aria-expanded={isDropdownOpen}
               className="w-full bg-[#1b1b38] hover:bg-[#212144] border border-purple-500/50 focus:border-amber-400 rounded-xl px-4 py-3 text-left flex items-center justify-between gap-2 transition-all cursor-pointer"
             >
@@ -149,35 +128,13 @@ export default function BooksSheetReader() {
 
             {isDropdownOpen && (
               <div className="absolute left-0 right-0 mt-2 z-40 bg-[#101026] border border-purple-500/60 rounded-xl shadow-[0_12px_40px_rgba(0,0,0,0.8)] overflow-hidden">
-                <div className="p-2.5 border-b border-purple-500/30 bg-[#161633] flex items-center gap-2">
-                  <Search size={14} className="text-amber-300 shrink-0" />
-                  <input
-                    ref={searchInputRef}
-                    type="text"
-                    value={filterText}
-                    onChange={(e) => setFilterText(e.target.value)}
-                    placeholder="শিরোনাম লিখে খুঁজুন (ঐচ্ছিক)..."
-                    className="w-full bg-transparent text-xs sm:text-sm text-white placeholder-purple-300/50 focus:outline-none font-['Aikya','Hind_Siliguri',sans-serif]"
-                  />
-                  {filterText && (
-                    <button
-                      type="button"
-                      onClick={() => setFilterText('')}
-                      className="text-purple-300 hover:text-white"
-                      aria-label="খোঁজা মুছুন"
-                    >
-                      <X size={14} />
-                    </button>
-                  )}
-                </div>
-
                 <div className="max-h-72 overflow-y-auto divide-y divide-purple-500/15">
-                  {filteredItems.length === 0 ? (
+                  {activeItems.length === 0 ? (
                     <div className="p-4 text-center text-xs sm:text-sm text-purple-300/70">
                       কোনো লেখা পাওয়া যায়নি।
                     </div>
                   ) : (
-                    filteredItems.map((entry) => {
+                    activeItems.map((entry) => {
                       const isSelected = selectedEntry?.row === entry.row;
                       return (
                         <button
@@ -227,8 +184,34 @@ export default function BooksSheetReader() {
             </button>
           </div>
 
-          <div className="text-[15px] sm:text-base text-purple-100/95 leading-[1.9] whitespace-pre-wrap font-['Aikya','Hind_Siliguri',sans-serif]">
-            {selectedEntry.content}
+          <div className="text-[15px] sm:text-base text-purple-100/95 leading-[1.9] font-['Aikya','Hind_Siliguri',sans-serif]">
+            {selectedEntry.content.split(/\r?\n/).map((line, lineIdx) => {
+              if (line.trim() === '') {
+                return <div key={lineIdx} className="h-[1.9em] select-none" aria-hidden="true" />;
+              }
+              const indentMatch = line.match(/^( +)(.*)$/);
+              const leadingSpaces = indentMatch ? indentMatch[1].length : 0;
+              if (leadingSpaces >= 4 && indentMatch) {
+                const indentClass =
+                  leadingSpaces >= 60
+                    ? 'pl-24 sm:pl-64 md:pl-80'
+                    : leadingSpaces >= 30
+                      ? 'pl-16 sm:pl-36'
+                      : leadingSpaces >= 18
+                        ? 'pl-10 sm:pl-24'
+                        : 'pl-6 sm:pl-12';
+                return (
+                  <div key={lineIdx} className={`${indentClass} whitespace-pre-wrap`}>
+                    {indentMatch[2]}
+                  </div>
+                );
+              }
+              return (
+                <div key={lineIdx} className="whitespace-pre-wrap">
+                  {line}
+                </div>
+              );
+            })}
           </div>
 
           {activeItems.length > 1 && (

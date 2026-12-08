@@ -12,7 +12,7 @@ import {
   Lock, Unlock, LogOut, Edit2, Trash2, Plus, Save, Image as ImageIcon, Video, PlusCircle, Moon, Star, Menu,
   BookMarked, Download, FileText, ArrowUp, ArrowDown, MoveVertical, RotateCcw, Type,
   AlignLeft, AlignCenter, AlignRight, AlignJustify, Layers, Palette, LayoutGrid, Code,
-  UserPlus, Users, CopyPlus, Smartphone, Globe, ShieldCheck, Copy, Check, ZoomIn, ZoomOut, Music,
+  Users, CopyPlus, Smartphone, Globe, ShieldCheck, Copy, Check, ZoomIn, ZoomOut, Music,
   Phone, Send, Eye, EyeOff
 } from 'lucide-react';
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
@@ -95,7 +95,7 @@ class AppErrorBoundary extends React.Component<
 
 interface CustomBlock {
   id: string;
-  type: 'video' | 'video-slider' | 'image-slider' | 'text-slab' | 'drive-image' | 'pdf' | 'html-code' | 'audio';
+  type: 'video' | 'video-slider' | 'image-slider' | 'text-slab' | 'drive-image' | 'image-gallery' | 'pdf' | 'html-code' | 'audio';
   link?: string;
   slides?: string[];
   headline?: string;
@@ -471,7 +471,8 @@ const DEFAULT_SITE_CONTENT = {
     'education-tab': "",
     'award-tab': "",
     'inner_tab_matchbox': "",
-    'inner_tab_matchculator': ""
+    'inner_tab_matchculator': "",
+    'inner_tab_magic_video_gallery': ""
   },
   subpageInfo: {
     'raj-magic-show': { title: "রাজ ম্যাজিক শো", category: "কন্টাক্ট ফর ম্যাজিক শো", desc: "হাতসাফাই, ক্লোজ-আপ ইল্যুশন, কার্ড ট্রিকস এবং ম্যাজিকের বিজ্ঞানসম্মত কৌশল।" },
@@ -479,6 +480,7 @@ const DEFAULT_SITE_CONTENT = {
     'match-box': { title: "ম্যাচবক্স সংগ্রহ", category: "সংগ্রহ ও শখ", desc: "পাঁচ শতাধিক ভিন্টেজ, অ্যান্টিক এবং আধুনিক দিয়াশলাই বাক্সের দুর্লভ সংগ্রহ।" },
     'inner_tab_matchbox': { title: "ম্যাচবক্স", category: "সংগ্রহ ও শখ", desc: "ভিন্টেজ, অ্যান্টিক ও দুর্লভ ম্যাচবক্সের সংগ্রহ।" },
     'inner_tab_matchculator': { title: "ম্যাচকুলেটর", category: "সংগ্রহ ও শখ", desc: "দিয়াশলাই কাঠির ডিজিট ও সিম্বলে তৈরি অ্যান্ড্রয়েড স্টাইলের ম্যাচকুলেটর।" },
+    'inner_tab_magic_video_gallery': { title: "ভিডিও গ্যালারি", category: "ম্যাজিক ভিডিও গ্যালারি", desc: "রাজ ম্যাজিক শো-এর বিভিন্ন ম্যাজিক পারফরম্যান্স ও ভিডিও সংগ্রহ।" },
     'chess': { title: "দাবা খেলা", category: "নিশিপাওয়া রাত", desc: "সিসিলিয়ান ডিফেন্স, চেক-মেট ট্যাকটিক্স এবং নিশিপাওয়া রাতের দাবা ভাবনা।" },
     'books': { title: "বই ও প্রকাশনা", category: "সাহিত্য", desc: "প্রকাশিত মৌলিক বই, প্রবন্ধ ও জাতীয় দৈনিক ও ম্যাগাজিনের লেখালেখি।" },
     'ms-excel': { title: "এমএস এক্সেল", category: "প্রফেশনাল স্কিলস", desc: "প্রজেক্ট ম্যানেজারদের জন্য এক্সেল শর্টকাট, অটোমেশন এবং ডেটা অ্যানালাইসিস।" },
@@ -541,6 +543,7 @@ const DEFAULT_SITE_CONTENT = {
   artHeading: "আর্ট বাই রাজ",
   artImages: [] as string[],
   collectionGalleryImages: [] as string[],
+  magicVideoGalleryLinks: [] as string[],
   videoSliders: {} as Record<string, string[]>,
   imageSliders: {} as Record<string, string[]>,
   imageSizes: {} as Record<string, { width?: string, height?: string }>,
@@ -583,6 +586,13 @@ const DEFAULT_SITE_CONTENT = {
         id: 'inner_tab_matchculator',
         label: 'ম্যাচকুলেটর',
         iconUrl: '/assets/aistudio/____________Logo_01582692.png'
+      }
+    ],
+    'raj-magic-show': [
+      {
+        id: 'inner_tab_magic_video_gallery',
+        label: 'ভিডিও গ্যালারি',
+        iconUrl: '/assets/aistudio/Vedio_Logo_feb912df.png'
       }
     ]
   } as Record<string, { id: string; label: string; iconUrl: string }[]>,
@@ -728,6 +738,19 @@ function mergeSiteContent(parsed: any) {
       DEFAULT_SITE_CONTENT.pageInnerTabs['inner_tab_matchbox'][0]
     ];
   }
+  if (!Array.isArray(savedPageInnerTabs['raj-magic-show'])) {
+    savedPageInnerTabs['raj-magic-show'] = deletedSystemIds.includes('sys_inner_inner_tab_magic_video_gallery')
+      ? []
+      : [...DEFAULT_SITE_CONTENT.pageInnerTabs['raj-magic-show']];
+  } else if (
+    !deletedSystemIds.includes('sys_inner_inner_tab_magic_video_gallery') &&
+    !savedPageInnerTabs['raj-magic-show'].some((t: any) => t.id === 'inner_tab_magic_video_gallery')
+  ) {
+    savedPageInnerTabs['raj-magic-show'] = [
+      ...savedPageInnerTabs['raj-magic-show'],
+      DEFAULT_SITE_CONTENT.pageInnerTabs['raj-magic-show'][0]
+    ];
+  }
 
   const savedBooksCovers = Array.isArray(parsed.booksCovers) ? parsed.booksCovers : [];
   const nextCustomBlocks: Record<string, CustomBlock[]> =
@@ -780,6 +803,7 @@ function mergeSiteContent(parsed: any) {
     careerCvImages: [savedCvImages[0] || "", savedCvImages[1] || ""],
     artImages: Array.isArray(parsed.artImages) ? parsed.artImages : [],
     collectionGalleryImages: Array.isArray(parsed.collectionGalleryImages) ? parsed.collectionGalleryImages : [],
+    magicVideoGalleryLinks: Array.isArray(parsed.magicVideoGalleryLinks) ? parsed.magicVideoGalleryLinks : [],
     videoSliders: parsed.videoSliders && typeof parsed.videoSliders === 'object' ? parsed.videoSliders : {},
     imageSliders: parsed.imageSliders && typeof parsed.imageSliders === 'object' ? parsed.imageSliders : {},
     imageSizes: parsed.imageSizes || {},
@@ -834,6 +858,7 @@ const DEFAULT_SUBPAGES_CONTENT: Record<string, SubPageItem[]> = {
   "match-box": [],
   "inner_tab_matchbox": [],
   "inner_tab_matchculator": [],
+  "inner_tab_magic_video_gallery": [],
   "chess": [],
   "books": [
     { id: 'book_1', title: "মেঘমালতী - ১", desc: "বিশেষ রহস্য ও অনুভূতির উপন্যাস।", price: "৩৫০ টাকা", pdfUrl: "" }
@@ -878,7 +903,7 @@ function AppContent() {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [currentSlide, setCurrentSlide] = useState<number>(0);
   const [menuOpen, setMenuOpen] = useState<boolean>(false);
-  const [activeMenuFlyout, setActiveMenuFlyout] = useState<'add' | 'settings' | 'adminClone' | null>(null);
+  const [activeMenuFlyout, setActiveMenuFlyout] = useState<'add' | 'settings' | null>(null);
   const [shareToast, setShareToast] = useState<boolean>(false);
   const [shareFallbackUrl, setShareFallbackUrl] = useState<string | null>(null);
   const { isInstallable: isPwaInstallable, isInstalled: isPwaInstalled, isIOS: isIOSDevice, install: installPwa } = usePWAInstall();
@@ -1767,7 +1792,7 @@ function AppContent() {
     mode: 'add' | 'edit';
     pageId: string;
     blockId?: string;
-    type: 'video' | 'video-slider' | 'image-slider' | 'text-slab' | 'drive-image' | 'pdf' | 'html-code' | 'audio';
+    type: 'video' | 'video-slider' | 'image-slider' | 'text-slab' | 'drive-image' | 'image-gallery' | 'pdf' | 'html-code' | 'audio';
     link: string;
     countInput: string;
     slides: string[];
@@ -1791,7 +1816,7 @@ function AppContent() {
     zoom: number;
     sliderStyle: SliderStyleType;
   } | null>(null);
-  const [pendingMenuAction, setPendingMenuAction] = useState<'video' | 'video-slider' | 'image-slider' | 'text-slab' | 'drive-image' | 'pdf' | 'html-code' | 'audio' | null>(null);
+  const [pendingMenuAction, setPendingMenuAction] = useState<'video' | 'video-slider' | 'image-slider' | 'text-slab' | 'drive-image' | 'image-gallery' | 'pdf' | 'html-code' | 'audio' | null>(null);
   const [showTabManagerModal, setShowTabManagerModal] = useState<boolean>(false);
   const [newTabTarget, setNewTabTarget] = useState<'top' | 'feature' | 'inner'>('top');
   const [newTabLabel, setNewTabLabel] = useState<string>('');
@@ -1850,6 +1875,9 @@ function AppContent() {
   } | null>(null);
   const [activeFeatureTab, setActiveFeatureTab] = useState<string | null>(null);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
+  const [blogDropdownOpen, setBlogDropdownOpen] = useState<boolean>(false);
+  const blogDropdownRef = useRef<HTMLDivElement | null>(null);
+  const blogLastPointerTypeRef = useRef<string>('mouse');
   const [bookShowcaseTitle, setBookShowcaseTitle] = useState<string>('');
   const [bookShowcaseLink, setBookShowcaseLink] = useState<string>('');
   const [editingBookCoverId, setEditingBookCoverId] = useState<string | null>(null);
@@ -2155,6 +2183,27 @@ function AppContent() {
     };
   }, [menuOpen]);
 
+  // Close top-nav Blog dropdown when clicking/tapping outside or blurring window
+  useEffect(() => {
+    if (!blogDropdownOpen) return;
+    const handleOutside = (event: MouseEvent | TouchEvent) => {
+      if (blogDropdownRef.current && !blogDropdownRef.current.contains(event.target as Node)) {
+        setBlogDropdownOpen(false);
+      }
+    };
+    const handleBlur = () => {
+      setBlogDropdownOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    window.addEventListener('blur', handleBlur);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+      window.removeEventListener('blur', handleBlur);
+    };
+  }, [blogDropdownOpen]);
+
   // Cube timer effect
   useEffect(() => {
     if (timerRunning) {
@@ -2167,7 +2216,7 @@ function AppContent() {
     return () => clearInterval(timerRef.current);
   }, [timerRunning]);
 
-  const openCustomBlockBuilder = (type: 'video' | 'video-slider' | 'image-slider' | 'text-slab' | 'drive-image' | 'pdf' | 'html-code' | 'audio') => {
+  const openCustomBlockBuilder = (type: 'video' | 'video-slider' | 'image-slider' | 'text-slab' | 'drive-image' | 'image-gallery' | 'pdf' | 'html-code' | 'audio') => {
     const targetPage = currentPage || 'home';
     setSearchQuery('');
     setCustomBlockModal({
@@ -2988,6 +3037,7 @@ function AppContent() {
       window.history.replaceState(null, '', nextUrl.toString());
     }
     setMenuOpen(false);
+    setBlogDropdownOpen(false);
     setGalleryBulkInput('');
     setPlayingVideoSliders({});
   };
@@ -4633,6 +4683,47 @@ function AppContent() {
       }
       return imgContent;
     }
+    if (block.type === 'image-gallery') {
+      const imgs = (block.images || []).filter((u) => u && u.trim() !== '');
+      if (imgs.length === 0) return null;
+      return (
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+          {imgs.map((imgUrl, idx) => (
+            <div
+              key={idx}
+              className="bg-[#13132b] border border-purple-500/30 rounded-2xl p-2.5 shadow-[0_0_20px_rgba(120,50,255,0.15)] relative group"
+            >
+              <img
+                src={normalizeImageUrl(imgUrl)}
+                alt={`Gallery ${idx + 1}`}
+                onClick={() => setLightboxImageUrl(normalizeImageUrl(imgUrl))}
+                className="w-full h-56 object-contain rounded-xl bg-black/40 cursor-pointer hover:scale-[1.02] transition-transform"
+              />
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmModal({
+                      message: 'এই ইমেজটি গ্যালারি থেকে ডিলিট করতে চান?',
+                      onConfirm: () => {
+                        updateCustomBlock(pageId, block.id, (b) => ({
+                          ...b,
+                          images: (b.images || []).filter((_, i) => i !== idx)
+                        }));
+                      }
+                    });
+                  }}
+                  className="absolute top-3 right-3 bg-red-500/90 hover:bg-red-600 text-white px-2 py-1 rounded-lg text-[10px] font-bold shadow"
+                  title="ইমেজ ডিলিট করুন"
+                >
+                  <Trash2 size={12} />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      );
+    }
     return null;
   };
 
@@ -5067,7 +5158,9 @@ function AppContent() {
                         ? (blk.audioTitle || 'অডিও প্লেয়ার')
                         : blk.type === 'text-slab'
                           ? (blk.headline || 'টেক্সট স্ল্যাব')
-                          : 'ড্রাইভ ইমেজ'
+                          : blk.type === 'image-gallery'
+                            ? 'ইমেজ গ্যালারি'
+                            : 'ড্রাইভ ইমেজ'
           )
         : (labelsMap[secKey] || secKey);
 
@@ -5309,7 +5402,7 @@ function AppContent() {
                           onClick={() => { handleAdminLogout(); setMenuOpen(false); setActiveMenuFlyout(null); }}
                           className="w-full text-left px-3.5 sm:px-4 py-2 text-xs text-red-300 hover:bg-red-950/40 flex items-center gap-2"
                         >
-                          <LogOut size={14} className="shrink-0" /> <span>{isCoAdmin && !isPrimaryAdmin ? 'কো-অ্যাডমিন লগআউট' : 'অ্যাডমিন লগআউট'}</span>
+                          <LogOut size={14} className="shrink-0" /> <span>অ্যাডমিন লগআউট</span>
                         </button>
                       </>
                     )}
@@ -5319,7 +5412,7 @@ function AppContent() {
                     onClick={() => { setPendingMenuAction(null); setShowAdminLoginModal(true); setMenuOpen(false); setActiveMenuFlyout(null); }}
                     className="w-full text-left px-3.5 sm:px-4 py-2 text-xs text-amber-300 hover:bg-purple-900/40 flex items-center gap-2 font-bold"
                   >
-                    <Lock size={14} className="shrink-0" /> <span>{isCloneMode ? 'কো-অ্যাডমিন / অ্যাডমিন লগইন' : 'অ্যাডমিন লগইন'}</span>
+                    <Lock size={14} className="shrink-0" /> <span>অ্যাডমিন লগইন</span>
                   </button>
                 )}
 
@@ -5426,6 +5519,20 @@ function AppContent() {
                             >
                               <ImageIcon size={14} className="text-emerald-400 shrink-0" />
                               <span className="flex-1 truncate">গুগল ড্রাইভ ইমেজ লিংক</span>
+                              <span className="w-4 h-4 rounded-full bg-purple-800/70 border border-amber-400/50 text-amber-300 inline-flex items-center justify-center shrink-0"><Plus size={10} strokeWidth={2.75} /></span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMenuOpen(false);
+                                setActiveMenuFlyout(null);
+                                openCustomBlockBuilder('image-gallery');
+                              }}
+                              className="w-full text-left px-3.5 py-2 text-xs text-amber-200 hover:bg-purple-900/40 flex items-center gap-2"
+                            >
+                              <LayoutGrid size={14} className="text-amber-400 shrink-0" />
+                              <span className="flex-1 truncate">গ্যালারিতে ইমেজ যোগ করুন</span>
                               <span className="w-4 h-4 rounded-full bg-purple-800/70 border border-amber-400/50 text-amber-300 inline-flex items-center justify-center shrink-0"><Plus size={10} strokeWidth={2.75} /></span>
                             </button>
 
@@ -5649,84 +5756,6 @@ function AppContent() {
                   </>
                 )}
 
-                {canEditPrimary && (
-                  <>
-                    <div className="my-1 border-t border-purple-500/25 pt-1.5 px-3.5 sm:px-4 pb-0.5">
-                      <span className="text-[10px] font-bold text-purple-300/80 uppercase tracking-wide">
-                        ব্যবস্থাপনা
-                      </span>
-                    </div>
-
-                    {/* Flyout 3: কো-অ্যাডমিন ও ক্লোন */}
-                    <div
-                      className="relative"
-                      onMouseEnter={() => setActiveMenuFlyout('adminClone')}
-                      onMouseLeave={() => setActiveMenuFlyout((prev) => (prev === 'adminClone' ? null : prev))}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setActiveMenuFlyout((prev) => (prev === 'adminClone' ? null : 'adminClone'))}
-                        className={`w-full text-left px-3 sm:px-4 py-2 text-xs font-bold flex items-center justify-between gap-1.5 transition-colors ${
-                          activeMenuFlyout === 'adminClone'
-                            ? 'bg-purple-900/60 text-cyan-300'
-                            : 'text-cyan-300 hover:bg-purple-900/40'
-                        }`}
-                      >
-                        <ChevronLeft size={14} className="shrink-0 text-cyan-400" />
-                        <span className="flex-1 truncate">কো-অ্যাডমিন ও ক্লোন</span>
-                      </button>
-
-                      {activeMenuFlyout === 'adminClone' && (
-                        <div className="absolute right-full top-0 pr-1.5 z-50">
-                          <div className="w-44 sm:w-56 bg-[#121225] border border-purple-500/50 rounded-2xl shadow-[0_10px_30px_rgba(0,0,0,0.9)] py-2 space-y-0.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setMenuOpen(false);
-                                setActiveMenuFlyout(null);
-                                setCoAdminStatusMsg('');
-                                setShowCoAdminModal(true);
-                              }}
-                              className="w-full text-left px-3.5 py-2 text-xs text-amber-300 hover:bg-purple-900/40 flex items-center gap-2 font-bold"
-                            >
-                              <UserPlus size={14} className="text-amber-400 shrink-0" /> <span>কো-অ্যাডমিন অ্যাড</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setMenuOpen(false);
-                                setActiveMenuFlyout(null);
-                                setLatestCloneUrl('');
-                                setShowCloneModal(true);
-                              }}
-                              className="w-full text-left px-3.5 py-2 text-xs text-cyan-300 hover:bg-purple-900/40 flex items-center gap-2 font-bold"
-                            >
-                              <CopyPlus size={14} className="text-cyan-400 shrink-0" /> <span>ওয়েবসাইট ক্লোন</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setMenuOpen(false);
-                                setActiveMenuFlyout(null);
-                                setSubCloneStatusMsg('');
-                                setLatestSubCloneUrl('');
-                                setShowSubCloneModal(true);
-                              }}
-                              className="w-full text-left px-3.5 py-2 text-xs text-emerald-300 hover:bg-purple-900/40 flex items-center gap-2 font-bold"
-                            >
-                              <Layers size={14} className="text-emerald-400 shrink-0" /> <span>সাব ক্লোনিং</span>
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </>
-                )}
-
-
-
                 {/* 4. Context-Aware Share Page Option */}
                 <button 
                   type="button"
@@ -5819,10 +5848,114 @@ function AppContent() {
           <div className="max-w-4xl mx-auto mt-2.5 pt-2.5 border-t border-purple-500/20 w-full grid grid-flow-col auto-cols-fr items-center gap-0 sm:gap-1">
             {(siteContent.topNavTabs || []).map((item: any) => {
               const isActive = currentPage === item.id;
+              if (item.id === 'blog' && (siteContent.homeFeatureTabs || []).length > 0) {
+                return (
+                  <div
+                    key={item.id}
+                    ref={blogDropdownRef}
+                    className="relative min-w-0 flex justify-center"
+                    onMouseEnter={() => {
+                      if (blogLastPointerTypeRef.current !== 'touch') {
+                        setBlogDropdownOpen(true);
+                      }
+                    }}
+                    onMouseLeave={() => {
+                      setBlogDropdownOpen(false);
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        blogLastPointerTypeRef.current = e.pointerType || 'mouse';
+                      }}
+                      onClick={() => {
+                        if (blogLastPointerTypeRef.current === 'touch' && !blogDropdownOpen) {
+                          setBlogDropdownOpen(true);
+                          return;
+                        }
+                        setBlogDropdownOpen(false);
+                        handlePageChange(item.id);
+                      }}
+                      aria-haspopup="true"
+                      aria-expanded={blogDropdownOpen}
+                      className={`w-full animate-tab-fade min-w-0 flex flex-col items-center justify-center gap-0.5 px-0 sm:px-1 py-1 rounded-xl transition-all cursor-pointer ${
+                        isActive
+                          ? 'text-amber-300 font-bold scale-[1.03] bg-gradient-to-b from-purple-900/40 to-amber-950/30 border border-amber-500/40 shadow-[0_0_15px_rgba(245,158,11,0.25)]'
+                          : 'text-gray-400 hover:text-purple-300 hover:bg-white/5'
+                      }`}
+                    >
+                      <img
+                        src={normalizeImageUrl(item.iconUrl)}
+                        alt={item.label}
+                        className="w-8 h-8 min-[360px]:w-9 min-[360px]:h-9 min-[410px]:w-11 min-[410px]:h-11 sm:w-14 sm:h-14 md:w-16 md:h-16 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]"
+                      />
+                      <span className="text-[8.5px] min-[370px]:text-[9.5px] min-[410px]:text-[10.5px] sm:text-xs font-['Aikya','Poppins',sans-serif] leading-tight whitespace-nowrap truncate max-w-full px-0.5">
+                        {item.label}
+                      </span>
+                    </button>
+
+                    {blogDropdownOpen && (
+                      <div className="absolute right-0 top-full pt-1.5 z-50">
+                        <div className="w-52 sm:w-60 bg-[#121225]/95 backdrop-blur-md border border-purple-500/50 rounded-2xl shadow-[0_12px_35px_rgba(0,0,0,0.92)] py-2 px-1.5 space-y-1">
+                          {(siteContent.homeFeatureTabs || []).map((fTab: any) => {
+                            const fActive = currentPage === fTab.id;
+                            return (
+                              <button
+                                key={fTab.id}
+                                type="button"
+                                onClick={() => {
+                                  setActiveFeatureTab(fTab.id);
+                                  setBlogDropdownOpen(false);
+                                  handlePageChange(fTab.id);
+                                }}
+                                className={`w-full text-left px-3 py-2 rounded-xl flex items-center gap-2.5 text-xs font-['Aikya','Poppins',sans-serif] font-bold transition-colors cursor-pointer ${
+                                  fActive
+                                    ? 'bg-gradient-to-r from-purple-900/75 to-amber-950/50 text-amber-300 border border-amber-500/40'
+                                    : 'text-purple-100 hover:bg-purple-900/45 hover:text-amber-200'
+                                }`}
+                              >
+                                <img
+                                  src={normalizeImageUrl(fTab.iconUrl)}
+                                  alt={fTab.label}
+                                  className="w-7 h-7 object-contain shrink-0 drop-shadow-[0_2px_5px_rgba(0,0,0,0.65)]"
+                                />
+                                <span className="truncate">{fTab.label}</span>
+                              </button>
+                            );
+                          })}
+                          <div className="my-1 border-t border-purple-500/25" />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBlogDropdownOpen(false);
+                              handlePageChange(item.id);
+                            }}
+                            className={`w-full text-left px-3 py-2 rounded-xl flex items-center gap-2.5 text-xs font-['Aikya','Poppins',sans-serif] font-bold transition-colors cursor-pointer ${
+                              isActive
+                                ? 'bg-gradient-to-r from-purple-900/75 to-amber-950/50 text-amber-300 border border-amber-500/40'
+                                : 'text-amber-300 hover:bg-purple-900/45'
+                            }`}
+                          >
+                            <img
+                              src={normalizeImageUrl(item.iconUrl)}
+                              alt={item.label}
+                              className="w-7 h-7 object-contain shrink-0 drop-shadow-[0_2px_5px_rgba(0,0,0,0.65)]"
+                            />
+                            <span className="truncate">{item.label}</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              }
               return (
                 <button
                   key={item.id}
-                  onClick={() => handlePageChange(item.id)}
+                  onClick={() => {
+                    setBlogDropdownOpen(false);
+                    handlePageChange(item.id);
+                  }}
                   className={`animate-tab-fade min-w-0 flex flex-col items-center justify-center gap-0.5 px-0 sm:px-1 py-1 rounded-xl transition-all ${
                     isActive 
                       ? 'text-amber-300 font-bold scale-[1.03] bg-gradient-to-b from-purple-900/40 to-amber-950/30 border border-amber-500/40 shadow-[0_0_15px_rgba(245,158,11,0.25)]' 
@@ -7662,6 +7795,7 @@ function AppContent() {
                 {customBlockModal.type === 'image-slider' && <><ImageIcon size={16} /> ইমেজ স্লাইডার যোগ করুন</>}
                 {customBlockModal.type === 'text-slab' && <><Type size={16} /> টেক্সট স্ল্যাব যোগ করুন</>}
                 {customBlockModal.type === 'drive-image' && <><ImageIcon size={16} /> গুগল ড্রাইভ ইমেজ লিংক যোগ করুন</>}
+                {customBlockModal.type === 'image-gallery' && <><LayoutGrid size={16} className="text-amber-400" /> গ্যালারিতে ইমেজ যোগ করুন</>}
                 {customBlockModal.type === 'pdf' && <><FileText size={16} /> পিডিএফ যোগ করুন</>}
                 {customBlockModal.type === 'html-code' && <><Code size={16} className="text-sky-400" /> html কোড যোগ করুন</>}
                 {customBlockModal.type === 'audio' && <><Music size={16} className="text-violet-400" /> অডিও যোগ করুন</>}
@@ -8338,6 +8472,23 @@ function AppContent() {
               </div>
             )}
 
+            {customBlockModal.type === 'image-gallery' && (
+              <div className="space-y-3">
+                <div>
+                  <label className="text-xs font-bold text-amber-300 block mb-1.5">
+                    একাধিক গুগল ড্রাইভ ইমেজ লিংক যুক্ত করুন (প্রতি লাইনে একটি করে লিংক দিন):
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={customBlockModal.driveInput}
+                    onChange={(e) => setCustomBlockModal(prev => prev ? { ...prev, driveInput: e.target.value } : null)}
+                    placeholder="https://drive.google.com/file/d/... (একটি বা একাধিক লিংক দিন)"
+                    className="w-full bg-[#1b1b38] border border-purple-500/40 rounded-xl p-3 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-400"
+                  />
+                </div>
+              </div>
+            )}
+
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
@@ -8437,6 +8588,14 @@ function AppContent() {
                       posY: modal.posY,
                       aspectHeight: modal.aspectHeight,
                       zoom: modal.zoom
+                    };
+                  } else if (modal.type === 'image-gallery') {
+                    const imgs = modal.driveInput.split(/\s+/).map(s => s.trim()).filter(Boolean);
+                    if (imgs.length === 0) return;
+                    newBlock = {
+                      id: blockId,
+                      type: 'image-gallery',
+                      images: imgs
                     };
                   }
 
@@ -11713,28 +11872,31 @@ function AppContent() {
             const subBuiltIn =
               currentPage === 'inner_tab_matchculator'
                 ? ['matchculator']
-                : isCustomOrTrainer
-                  ? []
-                  : isCustomSubPage || currentPage === 'education-tab' || currentPage === 'award-tab'
-                    ? ['subpageHeader']
-                    : currentPage === 'books'
-                      ? ['booksReader', 'booksShowcase']
-                      : currentPage === 'ms-excel'
-                        ? ['videoSlider', 'subpageHeader']
-                        : currentPage === 'rubiks-cube'
-                          ? ['imageSlider']
-                          : currentPage === 'match-box'
-                            ? []
-                            : currentPage === 'chess'
+                : currentPage === 'inner_tab_magic_video_gallery'
+                  ? ['magicVideoGallery']
+                  : isCustomOrTrainer
+                    ? []
+                    : isCustomSubPage || currentPage === 'education-tab' || currentPage === 'award-tab'
+                      ? ['subpageHeader']
+                      : currentPage === 'books'
+                        ? ['booksReader', 'booksShowcase']
+                        : currentPage === 'ms-excel'
+                          ? ['videoSlider', 'subpageHeader']
+                          : currentPage === 'rubiks-cube'
+                            ? ['imageSlider']
+                            : currentPage === 'match-box'
                               ? []
-                              : currentPage === 'raj-magic-show'
-                                ? ['magicBookBox', 'subpageHeader']
-                                : ['subpageHeader', 'videosSection'];
+                              : currentPage === 'chess'
+                                ? []
+                                : currentPage === 'raj-magic-show'
+                                  ? ['magicBookBox', 'subpageHeader']
+                                  : ['subpageHeader', 'videosSection'];
 
             const subOrder = getOrderedSectionKeys(currentPage, subBuiltIn);
             const subCustom = getPageCustomBlocks(currentPage);
             const subLabels: Record<string, string> = {
               matchculator: 'ম্যাচকুলেটর',
+              magicVideoGallery: 'ম্যাজিক ভিডিও গ্যালারি',
               booksReader: 'কবিতা ও বই পাঠক',
               booksShowcase: 'শাহানী রাজীবের বই',
               videoSlider: 'এক্সেল ভিডিও স্লাইডার',
@@ -11751,6 +11913,87 @@ function AppContent() {
                     isFullscreen={isMatchculatorFullscreen}
                     onToggleFullscreen={toggleMatchculatorFullscreen}
                   />
+                );
+              }
+              if (key === 'magicVideoGallery') {
+                const videoLinks: string[] = Array.isArray(siteContent.magicVideoGalleryLinks)
+                  ? siteContent.magicVideoGalleryLinks.filter((u: string) => u && u.trim() !== '')
+                  : [];
+                const hasVideos = videoLinks.length > 0;
+                if (!hasVideos && !isAdmin) return null;
+                return (
+                  <div className="space-y-4">
+                    {isAdmin && (
+                      <div className="bg-[#13132b] border border-purple-500/40 rounded-2xl p-4 space-y-3">
+                        <label className="text-xs font-bold text-amber-300 block">
+                          একাধিক ইউটিউব, ফেসবুক বা গুগল ড্রাইভ ভিডিও লিংক যুক্ত করুন (প্রতি লাইনে একটি করে লিংক দিন):
+                        </label>
+                        <textarea
+                          rows={3}
+                          value={galleryBulkInput}
+                          onChange={(e) => setGalleryBulkInput(e.target.value)}
+                          placeholder="https://www.youtube.com/watch?v=... (একটি বা একাধিক লিংক দিন)"
+                          className="w-full bg-[#1b1b38] border border-purple-500/30 rounded-xl p-3 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-400"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const links = galleryBulkInput.split(/\s+/).map(s => s.trim()).filter(Boolean);
+                            if (links.length === 0) return;
+                            setSiteContent((prev: any) => ({
+                              ...prev,
+                              magicVideoGalleryLinks: [...(prev.magicVideoGalleryLinks || []), ...links]
+                            }));
+                            setGalleryBulkInput('');
+                          }}
+                          className="bg-gradient-to-r from-purple-600 to-amber-500 text-black font-bold text-xs px-4 py-2 rounded-xl inline-flex items-center gap-1.5 hover:brightness-110"
+                        >
+                          <PlusCircle size={14} /> গ্যালারিতে ভিডিও যোগ করুন
+                        </button>
+                      </div>
+                    )}
+
+                    {hasVideos && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        {videoLinks.map((vidUrl: string, idx: number) => (
+                          <div
+                            key={idx}
+                            className="bg-[#13132b] border border-purple-500/30 rounded-2xl p-2.5 shadow-[0_0_20px_rgba(120,50,255,0.15)] relative"
+                          >
+                            <div className="w-full aspect-video rounded-xl overflow-hidden bg-black border border-purple-500/30 shadow-inner">
+                              <iframe
+                                src={getEmbedUrl(vidUrl)}
+                                title={`ম্যাজিক ভিডিও ${idx + 1}`}
+                                className="w-full h-full border-0"
+                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                                allowFullScreen
+                              />
+                            </div>
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setConfirmModal({
+                                    message: 'এই ভিডিওটি গ্যালারি থেকে ডিলিট করতে চান?',
+                                    onConfirm: () => {
+                                      setSiteContent((prev: any) => ({
+                                        ...prev,
+                                        magicVideoGalleryLinks: (prev.magicVideoGalleryLinks || []).filter((_: any, i: number) => i !== idx)
+                                      }));
+                                    }
+                                  });
+                                }}
+                                className="absolute top-3.5 right-3.5 bg-red-500/90 hover:bg-red-600 text-white px-2 py-1 rounded-lg text-[10px] font-bold shadow"
+                                title="ভিডিও ডিলিট করুন"
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 );
               }
               if (key === 'magicBookBox') {
